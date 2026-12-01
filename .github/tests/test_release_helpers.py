@@ -25,6 +25,25 @@ REVISION = "a" * 40
 IMAGE_ID = "sha256:" + "b" * 64
 
 
+class ReleaseVersionTests(unittest.TestCase):
+    def test_only_a_changed_application_version_creates_a_candidate(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            current = root / "pyproject.toml"
+            previous = '[project]\nversion = "0.3.0"\n'
+            current.write_text(previous)
+            with patch.object(metadata.subprocess, "check_output", return_value=previous) as git:
+                self.assertEqual(metadata.changed_release_version(root, REVISION), "")
+                current.write_text('[project]\nversion = "0.4.0"\n')
+                self.assertEqual(metadata.changed_release_version(root, REVISION), "0.4.0")
+                git.assert_called_with(
+                    ["git", "show", f"{REVISION}:pyproject.toml"], cwd=root, text=True
+                )
+                current.write_text('[project]\nversion = "invalid"\n')
+                with self.assertRaises(ValueError):
+                    metadata.changed_release_version(root, REVISION)
+
+
 class ReleaseEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

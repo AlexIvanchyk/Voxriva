@@ -1,8 +1,8 @@
-name: Release candidate
+name: Release
+run-name: ${{ inputs.publish && 'Publish' || 'Build candidate' }} Voxriva ${{ inputs.version }}
 
-# No tag-push or release event publishes implicitly. First run with publish=false
-# to review artifacts. Supply its candidate_run_id when publishing from vVERSION
-# to promote those exact tested image archives without rebuilding them.
+# No tag-push or release event publishes implicitly. Supply the candidate run ID
+# (from CI on main or a manual build-only run) to publish from vVERSION.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ on:
         default: false
         type: boolean
       candidate_run_id:
-        description: 'Successful build-only release.yml run ID, required for publish=true'
+        description: 'Successful candidate from CI on main or a build-only Release run'
         required: false
         default: ''
         type: string
@@ -83,46 +83,15 @@ jobs:
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      DOCKER_DEFAULT_PLATFORM: linux/amd64
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/package-release
         with:
-          python-version: '3.13'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: source-checks-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/source-evidence
-      - name: Configure isolated build and test artifact paths
-        run: |
-          {
-            printf 'CI_SOURCE_EVIDENCE=%s/source-evidence/source-checks.json\n' "$RUNNER_TEMP"
-            printf 'CI_ARTIFACT_DIR=%s/release-tests-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-            printf 'RELEASE_OUTPUT=%s/candidate-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-          } >> "$GITHUB_ENV"
-      - name: Prepare pinned Chromium for the production HTTPS/SMTP smoke
-        working-directory: frontend
-        run: |
-          npm ci --no-audit --no-fund
-          npx --no-install playwright install --with-deps chromium
-      - name: Build, test, scan and index exact application and MCP images
-        run: bash .github/scripts/build-candidate.sh "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_OUTPUT"
-      - name: Retain versioned images, SDK wheel, metadata and checksums
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: release-${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.RELEASE_OUTPUT }}/
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
+          version: ${{ inputs.version }}
+          application_package: ${{ inputs.application_package }}
+          mcp_package: ${{ inputs.mcp_package }}
 
   publish:
     needs: preflight

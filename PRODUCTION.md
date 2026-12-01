@@ -165,11 +165,16 @@ not perform them. Avoid overlapping operator migrations/backups/upgrades.
 
 ## Release artifacts and gates
 
-For a GitHub image prerelease, run **Release candidate** with `publish=false`
-and review its evidence and archives. Then dispatch **Release candidate** from
-the matching `vVERSION` tag with `publish=true` and the successful build-only
-`candidate_run_id` for that exact commit. Use **Source prerelease** for a
-code-only prerelease.
+When a push changes the application version on `main`, **CI** packages a release
+candidate after its full checks pass. The candidate uses the evidence from that
+same run. Review its evidence and archives, then dispatch **Release** from the
+matching `vVERSION` tag with `publish=true` and the successful CI run as
+`candidate_run_id`. The tag must point to the commit that produced the candidate.
+
+If the candidate needs a fresh build, dispatch **Release** with `publish=false`
+for the exact revision. That run performs the full checks and packages its own
+candidate. Re-run all jobs when regenerating candidate evidence after a failed
+or expired build. Use **Source prerelease** for a code-only prerelease.
 
 Build a local candidate from reviewed source and run the isolated production
 check before promotion:

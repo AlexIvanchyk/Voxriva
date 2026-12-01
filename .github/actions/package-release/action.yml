@@ -1,0 +1,57 @@
+name: Package release candidate
+description: Build, test and retain versioned Voxriva images and operator artifacts
+inputs:
+  version:
+    description: Version without v
+    required: true
+  application_package:
+    description: GHCR application namespace and package
+    required: true
+  mcp_package:
+    description: GHCR MCP namespace and package
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: source-checks-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/source-evidence
+    - name: Configure isolated build and test artifact paths
+      shell: bash
+      run: |
+        {
+          printf 'CI_SOURCE_EVIDENCE=%s/source-evidence/source-checks.json\n' "$RUNNER_TEMP"
+          printf 'CI_ARTIFACT_DIR=%s/release-tests-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          printf 'RELEASE_OUTPUT=%s/candidate-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+        } >> "$GITHUB_ENV"
+    - name: Prepare pinned Chromium for the production HTTPS/SMTP smoke
+      working-directory: frontend
+      shell: bash
+      run: |
+        npm ci --no-audit --no-fund
+        npx --no-install playwright install --with-deps chromium
+    - name: Build, test, scan and index exact application and MCP images
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        APPLICATION_PACKAGE: ${{ inputs.application_package }}
+        MCP_PACKAGE: ${{ inputs.mcp_package }}
+        DOCKER_DEFAULT_PLATFORM: linux/amd64
+      run: bash .github/scripts/build-candidate.sh "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_OUTPUT"
+    - name: Retain versioned images, SDK wheel, metadata and checksums
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: release-${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/
+        if-no-files-found: error
+        retention-days: 14
+        compression-level: 0
