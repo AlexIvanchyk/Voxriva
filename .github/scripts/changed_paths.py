@@ -31,11 +31,9 @@ def main() -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     kind = os.environ["GITHUB_EVENT_NAME"]
     base = None
-    if kind == "pull_request":
-        base = event["pull_request"]["base"]["sha"]
-    elif kind == "push":
-        base = event.get("before")
-    required = True  # Manual/release runs and missing history always run all checks.
+    if kind == "pull_request" and os.environ.get("CI_FORCE_RUNTIME") != "true":
+        base = event.get("pull_request", {}).get("base", {}).get("sha")
+    required = True  # Main, manual/release runs and missing PR history run all checks.
     if base and base != "0" * 40:
         result = subprocess.run(
             [

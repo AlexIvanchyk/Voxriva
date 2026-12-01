@@ -7,21 +7,22 @@ and a local Mailpit inbox, so no cloud account or dashboard setup is needed.
 ## Requirements
 
 Have Docker Engine with Compose v2 running and host Python 3.10+ on macOS/Linux.
-No host Node.js or installed Python packages are needed. Published container
-images target **linux/amd64**. A native ARM64 image is not published.
+Check your selected release's notes for supported image platforms.
 
 ## Download and start { #start-locally }
 
-Download the operator bundle, verify its checksum, then run the launcher. No
-source checkout or image build is needed:
+Open the [Voxriva releases](https://github.com/AlexIvanchyk/Voxriva/releases) and
+select the latest published release that includes `Voxriva-<version>-operator.tar.gz`.
+Download that archive and `OPERATOR-SHA256SUMS` from the same release. The bundle
+pins the Docker images to its version. Set `VERSION` to the version shown in the
+downloaded filename, then verify the archive and run the launcher:
 
 ```sh
-curl -fLO https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/Voxriva-0.1.1-operator.tar.gz
-curl -fLO https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/OPERATOR-SHA256SUMS
-shasum -a 256 -c OPERATOR-SHA256SUMS
-tar -xzf Voxriva-0.1.1-operator.tar.gz
-cd Voxriva-0.1.1
-python3 scripts/example.py
+VERSION='replace-with-version'
+shasum -a 256 -c OPERATOR-SHA256SUMS &&
+  tar -xzf "Voxriva-${VERSION}-operator.tar.gz" &&
+  cd "Voxriva-${VERSION}" &&
+  python3 scripts/example.py
 ```
 
 For development from a source checkout, the same launcher builds locally:

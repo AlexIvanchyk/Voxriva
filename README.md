@@ -27,20 +27,9 @@ HTML/Jinja with a live preview.*
 
 ## Run locally
 
-Requirements: running Docker Engine with Compose v2 and host Python 3.10+ on
-macOS/Linux. Published images target **linux/amd64**; no source checkout, build,
-cloud account, host Node.js or installed Python packages are needed.
-
-Download the small operator bundle and verify its checksum:
-
-```sh
-curl -fLO https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/Voxriva-0.1.1-operator.tar.gz
-curl -fLO https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/OPERATOR-SHA256SUMS
-shasum -a 256 -c OPERATOR-SHA256SUMS
-tar -xzf Voxriva-0.1.1-operator.tar.gz
-cd Voxriva-0.1.1
-python3 scripts/example.py
-```
+Start with the prebuilt Docker images from the latest published operator bundle.
+The [Quickstart](docs/quickstart.md#start-locally) shows where to download the
+bundle, how to verify its checksum and how to launch Voxriva.
 
 The launcher creates an isolated fictional workspace, verifies a welcome email in
 local Mailpit, and prints dashboard/inbox URLs and a private login-file location.
@@ -58,9 +47,8 @@ To evaluate the layouts introduced in the 0.2.0 prerelease, follow the
 ## License and release status
 
 Own code and documentation use [MIT](LICENSE). Dependencies retain their own
-terms; the default stack includes source-available Redis 7.4. Version 0.1.1
-is a prerelease. Published artifacts, support scope and redistribution
-review are tracked in [release status](docs/release-status.md) and
+terms. The default stack includes source-available Redis 7.4. See the
+[release status](docs/release-status.md) and
 [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Contributions, support, security reporting and community guidelines are available

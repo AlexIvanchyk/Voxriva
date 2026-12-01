@@ -44,6 +44,15 @@ def contract() -> dict[str, Any]:
     schema["components"]["schemas"] = {
         name: components[name] for name in sorted(required)
     }
+    security_schemes = schema["components"]["securitySchemes"]
+    required_security = {name for requirement in schema.get("security", []) for name in requirement}
+    for operations in schema["paths"].values():
+        for operation in operations.values():
+            for requirement in operation.get("security", []):
+                required_security.update(requirement)
+    schema["components"]["securitySchemes"] = {
+        name: security_schemes[name] for name in sorted(required_security)
+    }
     return schema
 
 

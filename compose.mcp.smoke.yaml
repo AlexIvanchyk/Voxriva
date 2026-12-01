@@ -40,7 +40,8 @@ services:
   mcp:
     image: voxriva-mcp:authoring-check
     environment:
-      <<: *env
+      OPENSSL_armcap: "0"
+      VOXRIVA_MCP_API_URL: http://api:8000
       VOXRIVA_MCP_PUBLIC_URL: http://mcp:8001/mcp
     init: true
     read_only: true

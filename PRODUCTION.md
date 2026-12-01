@@ -165,6 +165,12 @@ not perform them. Avoid overlapping operator migrations/backups/upgrades.
 
 ## Release artifacts and gates
 
+For a GitHub image prerelease, run **Release candidate** with `publish=false`
+and review its evidence and archives. Then dispatch **Release candidate** from
+the matching `vVERSION` tag with `publish=true` and the successful build-only
+`candidate_run_id` for that exact commit. Use **Source prerelease** for a
+code-only prerelease.
+
 Build a local candidate from reviewed source and run the isolated production
 check before promotion:
 

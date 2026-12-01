@@ -19,7 +19,8 @@ RELEASE_WORKFLOW = ".github/workflows/release.yml"
 REQUIRED_CANDIDATE_JOBS = {
     "preflight", "package", "changes", "docs", "workflow-policy", "backend",
     "frontend-security", "trivy", "ci-ready",
-    *(f"e2e ({suite})" for suite in ("chromium", "cloud", "crash", "sdk", "mcp", "mcp-keys")),
+    "e2e-images (application)", "e2e-images (mcp)",
+    *(f"e2e ({suite})" for suite in ("chromium-1", "chromium-2", "cloud", "crash", "sdk", "mcp", "mcp-keys")),
 }
 
 SECURITY_TESTS = {
@@ -87,6 +88,12 @@ def validate_request(
             raise ValueError(
                 "Publishing requires dispatching from the matching vVERSION tag"
             )
+        candidate_run_id = os.environ.get("CANDIDATE_RUN_ID")
+        if not candidate_run_id:
+            raise ValueError("Publishing requires candidate_run_id from a successful build-only run")
+        positive_id(candidate_run_id)
+    elif os.environ.get("CANDIDATE_RUN_ID"):
+        raise ValueError("candidate_run_id is only accepted for explicit publish=true")
 
 
 def github_json(path: str) -> dict:

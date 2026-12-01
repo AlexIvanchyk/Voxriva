@@ -118,9 +118,10 @@ class ReleaseEvidenceTests(unittest.TestCase):
             "GITHUB_REPOSITORY_OWNER": "Example",
             "PUBLISH_REQUESTED": "true",
             "GITHUB_REF": "refs/tags/v0.1.0",
+            "CANDIDATE_RUN_ID": "123",
         },
     )
-    def test_publish_request_requires_versions_namespace_and_matching_tag(self):
+    def test_publish_request_requires_versions_namespace_matching_tag_and_candidate(self):
         self.project()
         metadata.validate_request(
             "0.1.0", REVISION, "example/app", "example/mcp", self.root
@@ -138,6 +139,13 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 metadata.validate_request(
                     "0.1.0", REVISION, "example/app", "example/mcp", self.root
                 )
+        for run_id in ("", "0", "main"):
+            with self.subTest(run_id=run_id), patch.dict(os.environ, {"CANDIDATE_RUN_ID": run_id}):
+                with self.assertRaises(ValueError):
+                    metadata.validate_request("0.1.0", REVISION, "example/app", "example/mcp", self.root)
+        with patch.dict(os.environ, {"PUBLISH_REQUESTED": "false"}):
+            with self.assertRaisesRegex(ValueError, "only accepted for explicit publish=true"):
+                metadata.validate_request("0.1.0", REVISION, "example/app", "example/mcp", self.root)
 
     @patch.dict(
         os.environ,
@@ -276,6 +284,7 @@ class DocumentationScopeTests(unittest.TestCase):
                 {
                     "GITHUB_EVENT_PATH": str(event),
                     "GITHUB_EVENT_NAME": "pull_request",
+                    "CI_FORCE_RUNTIME": "false",
                     "GITHUB_SHA": REVISION,
                     "GITHUB_OUTPUT": str(output),
                 },
@@ -288,6 +297,27 @@ class DocumentationScopeTests(unittest.TestCase):
                 self.assertIn("--no-renames", command.call_args.args[0])
                 self.assertEqual(output.read_text(), "runtime=true\n")
 
+    def test_only_a_proven_docs_only_pr_can_skip_runtime(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            event = root / "event.json"
+            output = root / "output"
+            for kind, force, base, expected in (
+                ("pull_request", "false", "c" * 40, "false"),
+                ("pull_request", "true", "c" * 40, "true"),
+                ("pull_request", "false", None, "true"),
+                ("push", "false", "c" * 40, "true"),
+                ("workflow_dispatch", "false", "c" * 40, "true"),
+            ):
+                event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}, "before": base}))
+                output.write_text("")
+                with self.subTest(kind=kind, force=force, base=base), patch.dict(os.environ, {
+                    "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": kind,
+                    "GITHUB_SHA": REVISION, "GITHUB_OUTPUT": str(output), "CI_FORCE_RUNTIME": force,
+                }), patch.object(changed_paths.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"README.md\0")):
+                    changed_paths.main()
+                    self.assertEqual(output.read_text(), f"runtime={expected}\n")
+
 
 class SuiteFailureTests(unittest.TestCase):
     def test_mcp_smoke_failure_is_preserved_after_compose_cleanup(self):
@@ -295,7 +325,7 @@ class SuiteFailureTests(unittest.TestCase):
             root = Path(temporary)
             docker = root / "docker"
             docker.write_text(
-                '#!/usr/bin/env bash\nfor arg in "$@"; do if [[ "$arg" = exec ]]; then exit 37; fi; done\nexit 0\n'
+                '#!/usr/bin/env bash\nfor arg in "$@"; do if [[ "$arg" = run ]]; then exit 37; fi; done\nexit 0\n'
             )
             docker.chmod(0o700)
             environment = {

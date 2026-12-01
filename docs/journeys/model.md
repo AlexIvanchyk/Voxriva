@@ -8,7 +8,7 @@ There is no subscriber database, campaign engine or hosted control plane to adop
 
 <div class="infrastructure-diagram" markdown>
 
-[![Runtime topology: API and optional MCP use PostgreSQL; the outbox relay publishes IDs to Redis, channel workers claim shared database records and call providers; Mailpit is local-only](../assets/diagrams/runtime.svg)](../assets/diagrams/runtime.svg)
+[![Runtime topology: MCP calls the API, which uses PostgreSQL. The outbox relay publishes IDs to Redis, channel workers claim shared database records and call providers, and Mailpit is local-only](../assets/diagrams/runtime.svg)](../assets/diagrams/runtime.svg)
 
 </div>
 

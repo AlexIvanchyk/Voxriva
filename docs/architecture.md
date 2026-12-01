@@ -109,7 +109,7 @@ adapter when demonstrating inheritance; new standalone transports should impleme
 the public contract rather than depend on internal adapter implementations.
 
 Process entrypoints are `backend.app.main:app`,
-`python -m backend.mcp_server` (standalone template-authoring MCP),
+`python -m backend.mcp_server` (template-authoring MCP over the backend API),
 `python -m backend.mcp_credentials` (dashboard-authenticated credential CLI),
 `backend.app.features.notifications.worker:celery_app` (Celery),
 `python -m backend.app.features.notifications.worker` (relay),

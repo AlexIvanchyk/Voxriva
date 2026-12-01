@@ -1,0 +1,44 @@
+name: Branch quick checks
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: branch-quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  branch-quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check whether an open PR covers this branch head
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          covered=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" -F per_page=100 |
+            jq -s --arg sha "$GITHUB_SHA" --argjson repository "$GITHUB_REPOSITORY_ID" \
+              '[.[][]] | any(.head.sha == $sha and .head.repo.id == $repository)')
+          printf 'covered=%s\n' "$covered" >> "$GITHUB_OUTPUT"
+          if [[ "$covered" == true ]]; then
+            printf 'The open PR runs CI on its test merge commit.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: steps.pr.outputs.covered == 'false'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.pr.outputs.covered == 'false'
+        with:
+          python-version: '3.13'
+      - name: Validate workflow schema and local helper tests
+        if: steps.pr.outputs.covered == 'false'
+        run: bash .github/scripts/lint-workflows.sh

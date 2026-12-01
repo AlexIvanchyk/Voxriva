@@ -96,7 +96,11 @@ class CandidateReuseTests(unittest.TestCase):
 
     def test_missing_skipped_or_failed_ci_runtime_and_publish_gates_are_rejected(self):
         baseline = copy.deepcopy(self.jobs)
-        for name, conclusion in (("trivy", "skipped"), ("e2e (cloud)", "failure"), ("package", "skipped"), ("publish", "success")):
+        for name, conclusion in (
+            ("trivy", "skipped"), ("e2e (cloud)", "failure"), ("e2e (chromium-1)", "cancelled"),
+            ("e2e (chromium-2)", "skipped"), ("e2e-images (mcp)", "failure"),
+            ("package", "skipped"), ("publish", "success"),
+        ):
             self.jobs = copy.deepcopy(baseline)
             next(job for job in self.jobs if job["name"].rsplit(" / ", 1)[-1] == name)["conclusion"] = conclusion
             with self.subTest(job=name), self.assertRaises(ValueError):

@@ -11,16 +11,22 @@ access, validation, previews and revision-checked draft operations.
 
 Start with the [MCP walkthrough](docs/journeys/mcp.md) for setup and a first
 read using the tested Python MCP client. This page is the detailed reference.
-The self-hosted MCP process uses the existing database and domain services;
-it has no send, publish or deploy tools.
+The API-backed MCP service in this checkout forwards the caller's management
+credential to the Voxriva API. The API owns database access, rendering, and audit
+records. A published release uses the runtime configuration in its own bundle.
 
-## Start and connect
+## Start with the latest release
 
-From this directory, build the current application image (including all current migrations) and add the separate MCP service to the local stack:
+Select the latest published release that includes an operator bundle. It ships
+Compose files pinned to the matching application and MCP images. Follow the
+[prebuilt quickstart](docs/journeys/mcp.md#start-with-prebuilt-images) to verify
+the bundle, pull the images and start MCP without a source checkout or build.
 
-```sh
-docker compose -f compose.yaml -f compose.mcp.yaml up -d --build api mcp
-```
+For an existing installation, use the overlay from the same release as its API.
+The overlay carries that release's MCP configuration, including the connection
+settings required by the image.
+
+## Connect your client
 
 The endpoint is `http://127.0.0.1:8001/mcp` (set `VOXRIVA_MCP_PORT` to change the
 loopback port). Configure a client that supports **Streamable HTTP and a custom
@@ -39,10 +45,25 @@ connection check. This release supports pre-issued static bearer credentials;
 it does **not** implement an OAuth authorization server, OAuth discovery or an
 interactive OAuth consent flow. OAuth-only connectors cannot connect yet.
 
-Install the MCP runtime locally with `pip install -c requirements-runtime.lock
--c requirements-mcp.lock '.[mcp]'`. Then `python -m backend.mcp_server` uses
-`VOXRIVA_DATABASE_URL` (or the existing `VOXRIVA_DATABASE_URL_FILE` mechanism).
-The API and MCP must use the same database and migration revision.
+## Build from source for development
+
+To test changes from this checkout, build the application and MCP images together:
+
+```sh
+docker compose -f compose.yaml -f compose.mcp.yaml up -d --build redis api mcp
+```
+
+To run the HTTP service without Compose, install the MCP extra and point it at
+the API from the same release:
+
+```sh
+python -m pip install -c requirements-runtime.lock -c requirements-mcp.lock '.[mcp]'
+VOXRIVA_MCP_API_URL=http://127.0.0.1:8080 python -m backend.mcp_server
+```
+
+The API URL is an HTTP(S) origin with no path or query. Compose uses
+`http://api:8000`. Set `VOXRIVA_MCP_PUBLIC_URL` to the full client-facing URL
+ending in `/mcp` if clients connect through a different host, port, or proxy.
 
 ## Issue, inspect and revoke access
 
@@ -131,6 +152,11 @@ connect them through the dashboard before authoring them through MCP.
 | `plan_changes` | Side-effect-free unified diffs and previews for draft replacements |
 | `apply_changes` | Explicitly save the reviewed replacements with revision checks |
 
+Use the dashboard to find project and environment IDs, change project bindings
+or the primary language, delete unpublished templates, and publish and deploy
+versions of templates and layouts. See the [workspace guide](docs/workspace-guide.md)
+for publication, deployment history, and rollback.
+
 For email layouts, call `list_templates` with `is_layout: true` and a
 `project_id` to find layouts connected to that project. Use `is_layout: false`
 for message templates or omit it for both. Create a layout using
@@ -179,8 +205,9 @@ re-read that branch before deciding what to retry. Prior committed items remain
 saved. `ok: false` at the top does not mean nothing was saved. Reapplying a saved
 revision returns a conflict rather than silently overwriting it. The server checks
 the revision again in the actual domain update after rendering.
-If the connection ends before any results arrive, re-read every affected branch
-before retrying; a missing response does not mean no items were committed.
+The MCP service waits up to 60 seconds for an API response. If the connection
+ends before any results arrive, re-read every affected branch before retrying.
+An earlier item may have committed while a later item was still in progress.
 
 All proposals have 1–20 unique branch entries and at most 6 MB total JSON. Apply
 requires a matching hash and explicit confirmation and rejects rendered validation
@@ -192,10 +219,10 @@ applying them through this MCP workflow. Published versions remain immutable.
 
 Preview uses the same constrained Jinja renderer, authoring diagnostics and
 runtime-default pipeline as the dashboard, in a child process with a 3 second
-timeout, bounded input/output and Linux CPU/memory limits. The service retains
-the existing per-account 60 previews/minute limiter and two concurrent render
-slots. These are process-local, as in the API; run one MCP worker unless you add
-a shared limiter. A batch's individual previews consume that quota.
+timeout, bounded input/output and Linux CPU/memory limits. Each backend API
+process allows up to 60 previews per account per minute and two concurrent
+renders. Dashboard and MCP requests handled by the same API process share those
+limits. Each preview in a batch counts toward the quota.
 
 Synthetic fixtures and scenarios are preview-only. Runtime defaults are explicit
 and separate. No preview creates a notification, outbox, deployment, audit write,
@@ -215,17 +242,25 @@ user-supplied string contains personal information or a secret.
 
 HTTP is stateless; bearer authorization is checked for discovery as well as tool
 calls. Missing, delivery, expired and revoked credentials receive 401. Allowed
-Host and Origin are derived from the exact configured public URL; mismatches are
-rejected. HTTP bodies are bounded, request access logging is disabled and
-validation failures omit submitted values. Do not enable HTTP/debug tracing that
-logs Authorization headers or template bodies.
+Host and Origin are derived from the exact configured public URL. Both the HTTP
+MCP transport and the backend authoring endpoint cap request bodies at 6,000,000
+bytes. The API checks the credential before reading the authoring request body
+and rechecks it before running the operation. The same API cap applies to tool
+calls from stdio. The MCP HTTP service disables access logging, and validation
+failures omit submitted values. Avoid tracing that records bearer headers or
+template bodies.
 
 ## Production and stdio
 
-Build a separate versioned image locally with `Dockerfile.mcp`. The additive
-`compose.mcp.production.yaml` works with the production Compose stack and its
-existing `database-url` filesystem secret. It does not alter that stack's images,
-TLS, backups, release scripts or provider keyring.
+For production, deploy matching published application and MCP images and use
+`compose.mcp.production.yaml` from their release bundle. Follow the
+[production runbook](PRODUCTION.md) and see
+[CPU and memory by container](docs/self-hosting.md#cpu-and-memory-by-container)
+for initial host and service sizing.
+
+The API-backed overlay in this checkout connects MCP to the backend over the
+Compose network. The backend holds the database credential and applies the
+configured MFA policy to management keys.
 
 Set `VOXRIVA_MCP_IMAGE` and `VOXRIVA_MCP_PUBLIC_URL=https://<VOXRIVA_HOST>/mcp`,
 then add the override to production Compose. The overlay mounts the separate
@@ -233,10 +268,10 @@ then add the override to production Compose. The overlay mounts the separate
 header, and all other paths to the API. It reuses the production TLS secrets and
 HSTS policy without modifying the base production files. A different hostname or
 external proxy needs its own corresponding route. Do not expose plaintext port
-8001 publicly. Use matching API/MCP source revisions and run migrations before
-starting either service. Backups must include the new credential table; restored
-credentials retain their hashes and expiry, so revoke/rotate them after a restore
-when appropriate. No release image is published by these commands.
+8001 publicly. Update the API and MCP together when switching to HTTP authoring,
+and set `VOXRIVA_MCP_API_URL` on any standalone MCP processes. Backups must include
+the credential table. Restored credentials retain their hashes and expiry, so
+revoke or rotate them after a restore when appropriate.
 
 For a local client that launches subprocesses, stdio is also available:
 
@@ -245,16 +280,16 @@ For a local client that launches subprocesses, stdio is also available:
   "command": "/absolute/path/Voxriva/.venv/bin/python",
   "args": ["-m", "backend.mcp_server", "--transport", "stdio"],
   "env": {
-    "VOXRIVA_DATABASE_URL_FILE": "/private/path/database-url",
+    "VOXRIVA_MCP_API_URL": "http://127.0.0.1:8080",
     "VOXRIVA_MCP_TOKEN_FILE": "/private/path/management-token"
   }
 }
 ```
 
-Set the process working directory to `voxriva`, or install the package into that
-Python environment. The token file is read at startup; its credential is validated
-again on every tool call. Stdio does not use HTTP headers. This optional transport
-does not remove project scoping, revocation or role checks.
+Run the process from the repository root or install the package into that Python
+environment. MCP reads the token file at startup and sends the credential to the
+backend API on every tool call. Use an HTTPS API origin when the client and the
+API run on different hosts.
 
 ## Verification
 
@@ -265,13 +300,13 @@ bash scripts/test-mcp-compose.sh
 bash scripts/test-mcp-keys-browser.sh
 ```
 
-The first suite includes a real loopback HTTP server and official MCP client (it
-requires permission to bind a local socket). The Compose smoke owns a randomly
-named stack with disposable PostgreSQL, API and MCP containers, uses fictional
-data and removes that stack on exit. It demonstrates discovery, read/create/edit,
-language copying, branch lineage, preview, two-item batch with a stale conflict,
-immutable published history, redacted invalid inputs, revocation and zero
-notifications/outbox. No workers or provider configurations are needed.
+The first suite runs the official MCP client against an in-process HTTP app. It
+also tests scoped access, credential revocation and streamed body limits. The
+Compose smoke creates a disposable PostgreSQL, API and MCP stack and removes it
+on exit. It covers discovery, template and language creation, branch lineage,
+layout resolution, previews, concurrent saves, immutable versions, a stdio read
+and revocation. Test setup publishes sample versions through the dashboard API.
+The authoring operations leave the notification and outbox tables empty.
 
 The dashboard browser script builds only its dedicated test image and frontend,
 starts a separate disposable PostgreSQL/API stack, and removes it on exit. It

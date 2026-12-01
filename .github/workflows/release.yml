@@ -26,7 +26,7 @@ on:
         default: false
         type: boolean
       candidate_run_id:
-        description: 'Optional successful build-only release.yml run to reuse for publish=true; no rebuild'
+        description: 'Successful build-only release.yml run ID, required for publish=true'
         required: false
         default: ''
         type: string
@@ -43,6 +43,7 @@ env:
   MCP_PACKAGE: ${{ inputs.mcp_package }}
   RELEASE_VERSION: ${{ inputs.version }}
   PUBLISH_REQUESTED: ${{ inputs.publish }}
+  CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
 
 jobs:
   preflight:
@@ -69,23 +70,19 @@ jobs:
         id: candidate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
         run: python .github/scripts/release_metadata.py candidate --candidate-run-id "$CANDIDATE_RUN_ID" --version "$RELEASE_VERSION"
 
   checks:
     needs: preflight
-    if: inputs.candidate_run_id == ''
+    if: '!inputs.publish'
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
 
   package:
     needs: checks
-    if: inputs.candidate_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    outputs:
-      artifact_id: ${{ steps.candidate.outputs.artifact-id }}
     env:
       DOCKER_DEFAULT_PLATFORM: linux/amd64
     steps:
@@ -119,7 +116,6 @@ jobs:
       - name: Build, test, scan and index exact application and MCP images
         run: bash .github/scripts/build-candidate.sh "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_OUTPUT"
       - name: Retain versioned images, SDK wheel, metadata and checksums
-        id: candidate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -129,8 +125,8 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [preflight, package]
-    if: always() && inputs.publish && github.ref_type == 'tag' && needs.preflight.result == 'success' && (needs.package.result == 'success' || (inputs.candidate_run_id != '' && needs.package.result == 'skipped'))
+    needs: preflight
+    if: inputs.publish && github.ref_type == 'tag' && needs.preflight.outputs.artifact_id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: ghcr-publish
@@ -152,13 +148,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CANDIDATE_RUN_ID: ${{ needs.preflight.outputs.source_run_id }}
           CANDIDATE_RUN_ATTEMPT: ${{ needs.preflight.outputs.source_run_attempt }}
-          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id || needs.package.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id }}
         run: |
-          source_args=()
-          if test -n "$CANDIDATE_RUN_ID"; then
-            source_args=(--candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT")
-          fi
-          python .github/scripts/release_metadata.py download --output "$RUNNER_TEMP/verified-candidate" --version "$RELEASE_VERSION" --artifact-id "$CANDIDATE_ARTIFACT_ID" "${source_args[@]}"
+          python .github/scripts/release_metadata.py download --output "$RUNNER_TEMP/verified-candidate" --version "$RELEASE_VERSION" \
+            --candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID"
       - name: Verify indexed artifacts and loaded image IDs before authenticating
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,11 +165,8 @@ jobs:
           } >> "$GITHUB_ENV"
           export RELEASE_OUTPUT="$RUNNER_TEMP/verified-candidate"
           python .github/scripts/release_metadata.py preflight --root . --version "$RELEASE_VERSION"
-          source_args=()
-          if test -n "$CANDIDATE_RUN_ID"; then
-            source_args=(--candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID")
-          fi
-          python .github/scripts/release_metadata.py verify --root "$RELEASE_OUTPUT" --version "$RELEASE_VERSION" "${source_args[@]}"
+          python .github/scripts/release_metadata.py verify --root "$RELEASE_OUTPUT" --version "$RELEASE_VERSION" \
+            --candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID"
           docker load --input "$RELEASE_OUTPUT/application/voxriva-image.tar"
           docker load --input "$RELEASE_OUTPUT/mcp/voxriva-mcp-image.tar"
           python - <<'PY'
@@ -189,6 +179,16 @@ jobs:
               assert image['Config']['Labels']['org.opencontainers.image.version'] == data['version']
               assert image['Os'] == 'linux' and image['Architecture'] == 'amd64'
               subprocess.run(['docker', 'tag', record['image_id'], record['reference']], check=True)
+          PY
+      - name: Confirm the live GitHub tag still points to the tested commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PYTHONPATH=.github/scripts python - <<'PY'
+          import os
+          from source_release import require_remote_revision
+
+          require_remote_revision(os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_REF_NAME'], os.environ['GITHUB_SHA'])
           PY
       - name: Authenticate only for this explicit publication
         env:
@@ -212,8 +212,7 @@ jobs:
           retention-days: 90
 
   github-release:
-    needs: [preflight, package, publish]
-    if: always() && needs.publish.result == 'success'
+    needs: [preflight, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: source-release
@@ -232,13 +231,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CANDIDATE_RUN_ID: ${{ needs.preflight.outputs.source_run_id }}
           CANDIDATE_RUN_ATTEMPT: ${{ needs.preflight.outputs.source_run_attempt }}
-          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id || needs.package.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id }}
         run: |
-          source_args=()
-          if test -n "$CANDIDATE_RUN_ID"; then
-            source_args=(--candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT")
-          fi
-          python .github/scripts/release_metadata.py download --output "$RUNNER_TEMP/release-candidate" --version "$RELEASE_VERSION" --artifact-id "$CANDIDATE_ARTIFACT_ID" "${source_args[@]}"
+          python .github/scripts/release_metadata.py download --output "$RUNNER_TEMP/release-candidate" --version "$RELEASE_VERSION" \
+            --candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID"
       - name: Download this publishing run's exact digest evidence
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -250,10 +246,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CANDIDATE_RUN_ID: ${{ needs.preflight.outputs.source_run_id }}
           CANDIDATE_RUN_ATTEMPT: ${{ needs.preflight.outputs.source_run_attempt }}
-          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id || needs.package.outputs.artifact_id }}
+          CANDIDATE_ARTIFACT_ID: ${{ needs.preflight.outputs.artifact_id }}
         run: |
-          source_args=()
-          if test -n "$CANDIDATE_RUN_ID"; then
-            source_args=(--candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID")
-          fi
-          python .github/scripts/release_metadata.py github-release --root "$RUNNER_TEMP/release-candidate" --version "$RELEASE_VERSION" --evidence "$RUNNER_TEMP/published-evidence/published-digests.json" --notes "docs/releases/$RELEASE_VERSION.md" "${source_args[@]}"
+          python .github/scripts/release_metadata.py github-release --root "$RUNNER_TEMP/release-candidate" --version "$RELEASE_VERSION" \
+            --evidence "$RUNNER_TEMP/published-evidence/published-digests.json" --notes "docs/releases/$RELEASE_VERSION.md" \
+            --candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID"
