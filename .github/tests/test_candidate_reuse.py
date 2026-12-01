@@ -49,7 +49,10 @@ class CandidateReuseTests(unittest.TestCase):
             {"name": ("checks / " if name not in {"preflight", "package"} else "") + name,
              "status": "completed", "conclusion": "success"}
             for name in sorted(metadata.REQUIRED_CANDIDATE_JOBS)
-        ] + [{"name": "publish", "status": "completed", "conclusion": "skipped"}]
+        ] + [
+            {"name": name, "status": "completed", "conclusion": "skipped"}
+            for name in ("publish", "checks / package")
+        ]
         self.artifact = {
             "id": 456, "name": f"release-0.1.1-{REVISION}-123-2",
             "expired": False, "size_in_bytes": 100,
@@ -61,7 +64,7 @@ class CandidateReuseTests(unittest.TestCase):
 
     def select(self, **kwargs):
         responses = {
-            f"{self.prefix}/workflows/release.yml": self.workflow,
+            f"{self.prefix}/workflows/{Path(self.workflow['path']).name}": self.workflow,
             f"{self.prefix}/runs/123": self.run,
             f"{self.prefix}/runs/123/attempts/{self.run['run_attempt']}/jobs?per_page=100&page=1": {"jobs": self.jobs},
             f"{self.prefix}/runs/123/artifacts?per_page=100&page=1": {"artifacts": [self.artifact]},
@@ -69,12 +72,37 @@ class CandidateReuseTests(unittest.TestCase):
         with patch.object(metadata, "github_json", side_effect=lambda path: copy.deepcopy(responses[path])):
             return metadata.select_candidate("123", "0.1.1", REVISION, **kwargs)
 
+    def use_main_candidate(self):
+        self.workflow["path"] = metadata.CI_WORKFLOW
+        self.run.update(path=metadata.CI_WORKFLOW + "@main", event="push", head_branch="main")
+        self.jobs = [
+            {**job, "name": job["name"].removeprefix("checks / ")}
+            for job in self.jobs
+            if job["name"] not in {"preflight", "publish", "checks / package"}
+        ]
+
     def test_completed_full_candidate_has_source_identity_separate_from_publisher(self):
         selected = self.select(expected_attempt="2", expected_artifact_id="456")
         self.assertEqual(selected["run_id"], "123")
         self.assertEqual(selected["run_attempt"], "2")
         self.assertEqual(selected["artifact_id"], "456")
         self.assertEqual(selected["validated_for_run_id"], "999")
+
+    def test_only_a_main_push_with_successful_packaging_can_supply_a_ci_candidate(self):
+        self.use_main_candidate()
+        selected = self.select()
+        self.assertEqual((selected["workflow"], selected["event"]), (metadata.CI_WORKFLOW, "push"))
+        self.run["head_branch"] = "other"
+        with self.assertRaises(ValueError):
+            self.select()
+        self.run["head_branch"] = "main"
+        self.run["event"] = "pull_request"
+        with self.assertRaises(ValueError):
+            self.select()
+        self.run["event"] = "push"
+        next(job for job in self.jobs if job["name"] == "package")["conclusion"] = "skipped"
+        with self.assertRaises(ValueError):
+            self.select()
 
     def test_other_repository_workflow_event_commit_or_failed_run_is_rejected(self):
         baseline = copy.deepcopy(self.run)
@@ -122,6 +150,7 @@ class CandidateReuseTests(unittest.TestCase):
                 self.select()
 
     def test_reused_bundle_requires_api_approved_source_run_and_unchanged_checksums(self):
+        self.use_main_candidate()
         selected = self.select()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -135,7 +164,10 @@ class CandidateReuseTests(unittest.TestCase):
                     "Id": IMAGE_ID, "Config": {"Labels": {"org.opencontainers.image.revision": REVISION}},
                 }])
             with patch.dict(os.environ, {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2"}):
-                metadata.index_bundle(root, "0.1.1", REVISION, "example/app", "example/mcp")
+                metadata.index_bundle(
+                    root, "0.1.1", REVISION, "example/app", "example/mcp",
+                    (metadata.CI_WORKFLOW, "push"),
+                )
             with self.assertRaises(ValueError):
                 metadata.verify_bundle(root, "0.1.1", REVISION, "example/app", "example/mcp")
             metadata.verify_bundle(root, "0.1.1", REVISION, "example/app", "example/mcp", selected)
@@ -144,6 +176,7 @@ class CandidateReuseTests(unittest.TestCase):
                 ("0.1.1", "example/other", selected),
                 ("0.1.1", "example/app", {**selected, "run_attempt": "1"}),
                 ("0.1.1", "example/app", {**selected, "validated_for_run_id": "998"}),
+                ("0.1.1", "example/app", {**selected, "workflow": metadata.RELEASE_WORKFLOW, "event": "workflow_dispatch"}),
             ):
                 with self.subTest(version=version, app=app), self.assertRaises(ValueError):
                     metadata.verify_bundle(root, version, REVISION, app, "example/mcp", source)

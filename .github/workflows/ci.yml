@@ -34,11 +34,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       runtime: ${{ steps.scope.outputs.runtime }}
+      release_version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && !inputs.full_runtime && 2 || 1 }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || (github.event_name == 'pull_request' && !inputs.full_runtime && '2' || '1') }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -48,6 +49,12 @@ jobs:
         env:
           CI_FORCE_RUNTIME: ${{ inputs.full_runtime || github.event_name != 'pull_request' }}
         run: python .github/scripts/changed_paths.py
+      - name: Detect a version change on main
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          PREVIOUS_REVISION: ${{ github.event.before }}
+        run: python .github/scripts/release_metadata.py detect-version --root . --previous-revision "$PREVIOUS_REVISION"
 
   docs:
     runs-on: ubuntu-24.04
@@ -342,3 +349,18 @@ jobs:
             printf 'Documentation and workflow policy passed for %s. Runtime jobs were skipped.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: .
+
+  package:
+    needs: [changes, ci-ready]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.release_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/package-release
+        with:
+          version: ${{ needs.changes.outputs.release_version }}
+          application_package: alexivanchyk/voxriva
+          mcp_package: alexivanchyk/voxriva-mcp

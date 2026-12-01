@@ -16,6 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 RELEASE_WORKFLOW = ".github/workflows/release.yml"
+CI_WORKFLOW = ".github/workflows/ci.yml"
+CANDIDATE_ORIGINS = {RELEASE_WORKFLOW: "workflow_dispatch", CI_WORKFLOW: "push"}
+RELEASE_VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?"
 REQUIRED_CANDIDATE_JOBS = {
     "preflight", "package", "changes", "docs", "workflow-policy", "backend",
     "frontend-security", "trivy", "ci-ready",
@@ -53,10 +56,37 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def changed_release_version(root: Path, previous_revision: str) -> str:
+    if not re.fullmatch(r"[a-f0-9]{40}", previous_revision):
+        raise ValueError("Expected the preceding main commit SHA")
+    if previous_revision == "0" * 40:
+        return ""
+    previous = subprocess.check_output(
+        ["git", "show", f"{previous_revision}:pyproject.toml"], cwd=root, text=True
+    )
+    version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+    if version == tomllib.loads(previous)["project"]["version"]:
+        return ""
+    if not re.fullmatch(RELEASE_VERSION_PATTERN, version):
+        raise ValueError("Use a semantic version without a leading v")
+    return version
+
+
+def current_candidate_origin() -> tuple[str, str]:
+    ref = os.environ["GITHUB_WORKFLOW_REF"]
+    path = ref.removeprefix(os.environ["GITHUB_REPOSITORY"] + "/").split("@", 1)[0]
+    event = os.environ["GITHUB_EVENT_NAME"]
+    if CANDIDATE_ORIGINS.get(path) != event or (
+        path == CI_WORKFLOW and os.environ["GITHUB_REF"] != "refs/heads/main"
+    ):
+        raise ValueError("Candidate packaging requires CI on main or a manual release run")
+    return path, event
+
+
 def validate_request(
     version: str, revision: str, app: str, mcp: str, root: Path
 ) -> None:
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?", version):
+    if not re.fullmatch(RELEASE_VERSION_PATTERN, version):
         raise ValueError("Use a semantic version without a leading v")
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("Expected the full checked-out GitHub commit SHA")
@@ -183,21 +213,25 @@ def select_candidate(
     expected_attempt: str | None = None,
     expected_artifact_id: str | None = None,
 ) -> dict[str, str]:
-    """Approve only a completed full build from this workflow and exact commit."""
+    """Approve only a completed full build from a trusted workflow and exact commit."""
     run_id = positive_id(run_id)
     if run_id == os.environ["GITHUB_RUN_ID"]:
         raise ValueError("A reused candidate must come from an earlier workflow run")
     repository = os.environ["GITHUB_REPOSITORY"]
     repository_id = int(os.environ["GITHUB_REPOSITORY_ID"])
     prefix = f"repos/{repository}/actions"
-    workflow = github_json(f"{prefix}/workflows/release.yml")
     run = github_json(f"{prefix}/runs/{run_id}")
+    path = run["path"].split("@", 1)[0]
+    event = run["event"]
+    if CANDIDATE_ORIGINS.get(path) != event or (
+        path == CI_WORKFLOW and run.get("head_branch") != "main"
+    ):
+        raise ValueError("Candidate must come from CI on main or a manual release run")
+    workflow = github_json(f"{prefix}/workflows/{Path(path).name}")
     if (
-        workflow["path"] != RELEASE_WORKFLOW or workflow["state"] != "active"
+        workflow["path"] != path or workflow["state"] != "active"
         or run["workflow_id"] != workflow["id"]
-        or run["path"].split("@", 1)[0] != RELEASE_WORKFLOW
         or str(run["id"]) != run_id
-        or run["event"] != "workflow_dispatch"
         or run["status"] != "completed" or run["conclusion"] != "success"
         or run["head_sha"] != revision
         or any(
@@ -206,7 +240,7 @@ def select_candidate(
             for key in ("repository", "head_repository")
         )
     ):
-        raise ValueError("Candidate is not a successful same-repository/workflow/commit dispatch")
+        raise ValueError("Candidate is not a successful same-repository/workflow/commit run")
     attempt = positive_id(run["run_attempt"])
     if expected_attempt is not None and attempt != positive_id(expected_attempt):
         raise ValueError("Candidate run attempt changed after approval")
@@ -214,13 +248,23 @@ def select_candidate(
     by_name = {}
     for job in jobs:
         name = job["name"].rsplit(" / ", 1)[-1]
+        # A manual candidate calls CI, whose own package job is skipped.
+        if name == "package" and job["name"] != name:
+            continue
         by_name.setdefault(name, []).append(job)
-    for name in REQUIRED_CANDIDATE_JOBS:
+    required_jobs = REQUIRED_CANDIDATE_JOBS
+    if path == CI_WORKFLOW:
+        required_jobs = required_jobs - {"preflight"}
+    for name in required_jobs:
         matches = by_name.get(name, [])
         if len(matches) != 1 or matches[0]["status"] != "completed" or matches[0]["conclusion"] != "success":
             raise ValueError(f"Candidate full build is missing a successful required job: {name}")
     publishing = by_name.get("publish", [])
-    if len(publishing) != 1 or publishing[0]["status"] != "completed" or publishing[0]["conclusion"] != "skipped":
+    if path == RELEASE_WORKFLOW and (
+        len(publishing) != 1
+        or publishing[0]["status"] != "completed"
+        or publishing[0]["conclusion"] != "skipped"
+    ):
         raise ValueError("Reuse requires a build-only candidate, not a publishing/reuse run")
     name = f"release-{version}-{revision}-{run_id}-{attempt}"
     artifacts = github_collection(f"{prefix}/runs/{run_id}/artifacts", "artifacts")
@@ -246,7 +290,7 @@ def select_candidate(
     ):
         raise ValueError("Candidate artifact is expired or has mismatched API provenance")
     return {
-        "source": repository, "revision": revision, "workflow": RELEASE_WORKFLOW,
+        "source": repository, "revision": revision, "workflow": path, "event": event,
         "run_id": run_id, "run_attempt": attempt,
         "artifact_id": artifact_id, "artifact_name": name,
         "artifact_digest": artifact["digest"], "artifact_expires_at": artifact["expires_at"],
@@ -363,7 +407,10 @@ def bind_evidence(
     write_json(output, {"image_id": image["Id"], "checks": checks})
 
 
-def index_bundle(root: Path, version: str, revision: str, app: str, mcp: str) -> None:
+def index_bundle(
+    root: Path, version: str, revision: str, app: str, mcp: str,
+    origin: tuple[str, str] = (RELEASE_WORKFLOW, "workflow_dispatch"),
+) -> None:
     if (root / "SHA256SUMS").exists():
         raise ValueError("Refusing to rewrite an indexed bundle")
     images = {}
@@ -399,8 +446,8 @@ def index_bundle(root: Path, version: str, revision: str, app: str, mcp: str) ->
             "source": os.environ["GITHUB_REPOSITORY"],
             "run_id": os.environ["GITHUB_RUN_ID"],
             "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-            "workflow": RELEASE_WORKFLOW,
-            "event": "workflow_dispatch",
+            "workflow": origin[0],
+            "event": origin[1],
             "publication_requested": os.environ.get("PUBLISH_REQUESTED") == "true",
             "images": images,
             "security_policy": "app-gates-v2; OS scan optional/advisory",
@@ -419,6 +466,7 @@ def index_bundle(root: Path, version: str, revision: str, app: str, mcp: str) ->
 def verify_bundle(
     root: Path, version: str, revision: str, app: str, mcp: str,
     source_run: dict[str, str] | None = None,
+    origin: tuple[str, str] = (RELEASE_WORKFLOW, "workflow_dispatch"),
 ) -> None:
     if any(path.is_symlink() for path in root.rglob("*")):
         raise ValueError("Release artifacts must not contain symlinks")
@@ -441,8 +489,6 @@ def verify_bundle(
     data = json.loads((root / "release.json").read_text())
     if (
         data["schema_version"] != 2
-        or data["workflow"] != RELEASE_WORKFLOW
-        or data["event"] != "workflow_dispatch"
         or data["version"] != version
         or data["revision"] != revision
         or data["platform"] != "linux/amd64"
@@ -452,18 +498,20 @@ def verify_bundle(
         "source": os.environ["GITHUB_REPOSITORY"],
         "run_id": os.environ["GITHUB_RUN_ID"],
         "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+        "workflow": origin[0],
+        "event": origin[1],
     }
     if source_run is not None:
         if (
             source_run["source"] != expected["source"]
             or source_run["revision"] != revision
-            or source_run["workflow"] != RELEASE_WORKFLOW
+            or CANDIDATE_ORIGINS.get(source_run["workflow"]) != source_run["event"]
             or source_run["validated_for_run_id"] != expected["run_id"]
             or source_run["validated_for_run_attempt"] != expected["run_attempt"]
             or data["publication_requested"] is not False
         ):
             raise ValueError("Reused artifact has no approved build-only source run")
-        expected.update({key: source_run[key] for key in ("run_id", "run_attempt")})
+        expected.update({key: source_run[key] for key in ("run_id", "run_attempt", "workflow", "event")})
     for key, value in expected.items():
         if data[key] != value:
             raise ValueError("Artifact workflow provenance mismatch")
@@ -542,7 +590,7 @@ def create_github_release(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=["preflight", "candidate", "download", "github-release", "notices", "source", "bind", "index", "verify", "summary"]
+        "command", choices=["detect-version", "preflight", "candidate", "download", "github-release", "notices", "source", "bind", "index", "verify", "summary"]
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument("--junit", type=Path)
@@ -552,6 +600,7 @@ def main() -> None:
     parser.add_argument("--runtime")
     parser.add_argument("--version")
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA"))
+    parser.add_argument("--previous-revision")
     parser.add_argument(
         "--application-package", default=os.environ.get("APPLICATION_PACKAGE")
     )
@@ -565,7 +614,11 @@ def main() -> None:
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--notes", type=Path)
     args = parser.parse_args()
-    if args.command == "notices":
+    if args.command == "detect-version":
+        version = changed_release_version(args.root, args.previous_revision)
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
+            stream.write(f"version={version}\n")
+    elif args.command == "notices":
         if not args.scope:
             raise ValueError("Select at least one third-party evidence scope")
         verify_notices(args.root, args.scope)
@@ -594,10 +647,11 @@ def main() -> None:
                 args.application_package, args.mcp_package, candidate,
             )
         else:
-            verify_bundle(
-                args.root, args.version, args.revision,
-                args.application_package, args.mcp_package, candidate,
-            )
+            bundle_args = (args.root, args.version, args.revision, args.application_package, args.mcp_package)
+            if candidate:
+                verify_bundle(*bundle_args, candidate)
+            else:
+                verify_bundle(*bundle_args, origin=current_candidate_origin())
     elif args.command == "source":
         source_evidence(args.junit, args.revision, args.output)
     elif args.command == "bind":
@@ -618,27 +672,16 @@ def main() -> None:
                 "exit_code": args.exit_code,
             },
         )
-    else:
-        function = {
-            "preflight": validate_request,
-            "index": index_bundle,
-        }[args.command]
-        if args.command == "preflight":
-            function(
-                args.version,
-                args.revision,
-                args.application_package,
-                args.mcp_package,
-                args.root,
-            )
-        else:
-            function(
-                args.root,
-                args.version,
-                args.revision,
-                args.application_package,
-                args.mcp_package,
-            )
+    elif args.command == "preflight":
+        validate_request(
+            args.version, args.revision, args.application_package,
+            args.mcp_package, args.root,
+        )
+    elif args.command == "index":
+        index_bundle(
+            args.root, args.version, args.revision, args.application_package,
+            args.mcp_package, current_candidate_origin(),
+        )
 
 
 if __name__ == "__main__":
