@@ -1,100 +1,59 @@
 ---
+title: Meet Voxriva
 hide:
+  - navigation
   - toc
 ---
 
-# Email and push. Your infrastructure.
+<div class="home-intro" markdown>
+<div class="home-copy" markdown>
 
-<p class="hero-lead" markdown>
-**Voxriva is an open-source, self-hosted notification platform.** Manage templates,
-languages and deployments in a web dashboard. Integrate through the HTTP API or
-typed Python SDK, and use MCP for AI-assisted draft editing.
-</p>
+# Change the message without shipping new code.
 
-**MIT license · Self-hosted · Web dashboard · HTTP API · Python SDK · MCP**
+Voxriva is an open-source, self-hosted platform for email and push.
+Your app requests a welcome message. Your team edits the template, previews
+it with a customer's name and decides when the new version goes live.
 
-[Run locally](quickstart.md){ .md-button .md-button--primary }
-[Explore the dashboard](dashboard.md){ .md-button }
-[API & SDK](journeys/integrate.md){ .md-button }
-[Connect MCP](journeys/mcp.md){ .md-button }
+[Try the Docker demo](quickstart.md#start-locally){ .md-button .md-button--primary }
 
-## Why use Voxriva?
+The demo includes a welcome email and a local inbox. No provider account needed.
 
-- **Release content without an application release.** Edit and preview templates,
-  manage languages, and deploy or roll back versions per environment.
-- **Keep delivery under your control.** Run on your infrastructure with your own
-  SMTP, Amazon SES or Firebase Cloud Messaging credentials. No mandatory hosted
-  control plane or telemetry account is required.
-- **Know what happened to each message.** Validate payloads before sending and
-  inspect pinned content/provider revisions, delivery attempts and failures.
+</div>
+<div class="home-tour" markdown>
 
-[![HTML/Jinja editing alongside a rendered email preview](assets/screenshots/email-preview.jpg)](dashboard.md){ .doc-media-link }
+=== "Editor"
 
-*Edit → preview → publish → deploy. Your team manages content and releases in the
-dashboard; your application supplies recipients and runtime data.*
+    [![Northstar's HTML editor beside the rendered welcome email for Sofia](assets/screenshots/email-preview.jpg)](assets/screenshots/email-preview.jpg){ .doc-media-link }
 
-## Try it locally
+    See how the message reads with a customer's name before you publish.
 
-Have Docker Engine with Compose v2 running and Python 3.10+ on macOS/Linux.
-The first source build needs network downloads and can take several minutes.
-No cloud account or host Node.js is needed.
+=== "Inbox"
 
-From the repository root:
+    [![A Northstar welcome email open in the local Mailpit inbox](assets/screenshots/mailpit.jpg)](assets/screenshots/mailpit.jpg){ .doc-media-link }
 
-```sh
-python3 scripts/example.py
-```
+    Open the email in Mailpit, the local test inbox included in the Docker demo.
 
-The isolated example prepares a fictional workspace, sends a welcome email to
-local Mailpit, and prints dashboard/inbox URLs and a private login-file location.
-[Get the source and send your first API email](quickstart.md).
+=== "Delivery history"
 
-## Send from your application
+    [![Delivery details showing the template version, SMTP provider and successful attempt](assets/screenshots/delivery-details.jpg)](assets/screenshots/delivery-details.jpg){ .doc-media-link }
 
-After the quickstart loads your URL/key and you
-[install the Python SDK](journeys/integrate.md#configure-a-local-client):
+    See which template went out, which provider handled it and what happened.
 
-=== "Python"
+</div>
+</div>
 
-    ```python
-    import os
-    from voxriva_sdk import Client
+## What changes for your team?
 
-    with Client(os.environ["VOXRIVA_URL"], os.environ["VOXRIVA_API_KEY"]) as client:
-        accepted = client.send(
-            "northstar-welcome", recipient="person@example.test", locale="en",
-            context={"first_name": "Taylor", "account_url": "https://northstar.example.test/account"},
-            idempotency_key="docs:welcome:001",
-        )
-        print(accepted.id, accepted.dashboard_url)
-    ```
+- **Editors can release a change themselves.** Try a translation, review the
+  preview and activate a published version in staging. Production uses its
+  current version until you choose to deploy there. [Tour the dashboard](dashboard.md).
+- **Developers integrate once.** Send a template key, recipient and data through
+  the HTTP API or Python SDK. Voxriva resolves the active version for that
+  environment and language. [Send from your application](journeys/integrate.md).
+- **Operators can investigate a specific message.** Follow its delivery attempts
+  and provider response on your own installation. Bring your own SMTP, Amazon SES
+  or Firebase Cloud Messaging credentials. [Explore self-hosting](self-hosting.md).
 
-=== "HTTP"
-
-    ```sh
-    curl --silent --show-error --fail-with-body --noproxy '*' \
-      "$VOXRIVA_URL/api/v1/notifications" \
-      -H "Authorization: Bearer $VOXRIVA_API_KEY" \
-      -H 'Idempotency-Key: docs:welcome:001' \
-      -H 'Content-Type: application/json' \
-      --data-binary @docs/examples/welcome.json
-    ```
-
-Both examples use the quickstart's deployed `northstar-welcome` template and
-the same key/body, so they represent one intended message. HTTP 202 means accepted;
-inspect status or the dashboard for the result. See [API/SDK integration](journeys/integrate.md).
-
-## Choose your next step
-
-| You want to… | Read |
-| --- | --- |
-| Manage templates, languages and releases with your team | [Dashboard](dashboard.md) |
-| Connect application code | [API & Python SDK](journeys/integrate.md) |
-| Ask an AI client to review or edit drafts | [MCP walkthrough](journeys/mcp.md) |
-| Run a persistent installation | [Self-hosting](self-hosting.md) |
-| Evaluate detailed behavior and scope | [Capabilities](capabilities.md), [architecture](journeys/model.md) |
-| Contribute or get help | [Community](community.md) |
-
-Own code uses [MIT](../LICENSE); dependencies have their own terms. See
-[release status and compatibility](release-status.md) for current artifact
-availability, supported scope and the default stack's licensing boundaries.
+You can also [edit drafts with an AI client over MCP](journeys/mcp.md), explore
+the [full capabilities](capabilities.md) or check the [available releases](release-status.md).
+Voxriva's own code and documentation use the [MIT license](../LICENSE).

@@ -30,7 +30,7 @@ DOWNLOADS = {
     "assets/brand/voxriva-logo.png": ROOT / "frontend/src/assets/voxriva-logo.png",
 }
 PUBLIC_SCREENSHOTS = {
-    "email-preview.jpg", "deployments.jpg", "delivery-details.jpg",
+    "email-preview.jpg", "mailpit.jpg", "deployments.jpg", "delivery-details.jpg",
     "payload-image-override.jpg", "mfa-status.jpg",
 }
 ORIGINS = {}

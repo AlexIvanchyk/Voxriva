@@ -38,8 +38,8 @@ and linked code tabs. The repository-root application README introduces the prod
 on GitHub and serves source/release users. Keep its core claims aligned with the
 documentation home.
 
-The landing page leads with the product, three benefits, dashboard and API/SDK/MCP
-entry points, a real product screenshot and a local-start route. Detailed
+The landing page introduces Voxriva through the Northstar email, with editor,
+inbox and delivery screenshots and one primary link to the Docker demo. Detailed
 capabilities live in `capabilities.md`; runtime topology belongs to
 `journeys/model.md`. The quickstart is the main first-run path; `evaluate.md`
 documents launcher details rather than a competing tutorial.
@@ -48,7 +48,7 @@ documents launcher details rather than a competing tutorial.
 MCP, SDK, license and root community documents as virtual MkDocs pages. It rewrites their
 source-relative links for the site. No competing copies of those guides are
 checked in. Contract JSON files, the infrastructure SVG and the existing Voxriva logo are
-allowlisted assets. PUBLIC_SCREENSHOTS selects the five existing product frames
+allowlisted assets. PUBLIC_SCREENSHOTS selects the reviewed product frames
 used by the guides; other original captures remain in source but are not copied
 into the generated site. The source README remains a short product landing page and maps to the
 site home when linked from a guide.
@@ -69,9 +69,11 @@ as link validity. Use the existing real screenshots selectively.
 
 ## Review the first minute
 
-Keep the product definition, MIT-own-code/self-hosting scope, dashboard, API,
-Python SDK, MCP and a start link in the opening section. Put detailed transport,
-replication and operational contracts on their reference routes. Examples must
+Keep the product definition, a visible result and the Docker demo link in the
+opening section. Link onward to the dashboard, API, SDK, MCP and licensing.
+When updating a demo image, verify the release archive, architecture and actual
+Mailpit receipt for that route before updating the quickstart and release table.
+Put detailed transport, replication and operational contracts on their reference routes. Examples must
 name their URL/key, SDK-install and deployed-template prerequisites.
 
 For a reader check, give 3–5 developers the landing page for 60 seconds, then ask:
@@ -104,9 +106,8 @@ VOXRIVA_DOCS_SITE_URL='http://127.0.0.1:8008/example-repository/' \
   /tmp/voxriva-docs-venv/bin/python -m mkdocs build --strict --site-dir /tmp/voxriva-docs-subpath
 ```
 
-`site_url` defaults to the local preview URL until hosting is assigned. `repo_url`
-uses the owner-provided `AlexIvanchyk/Voxriva` GitHub repository. No live Pages
-address, custom domain or public package namespace is assumed.
+`site_url` defaults to the [public documentation](https://alexivanchyk.github.io/Voxriva/).
+`repo_url` points to the `AlexIvanchyk/Voxriva` GitHub repository.
 Do not run `mkdocs gh-deploy` during local validation: it writes/pushes a publishing
 branch. The [official Material publishing guide](https://squidfunk.github.io/mkdocs-material/publishing-your-site/)
 explains branch publishing; an artifact-based Pages workflow can publish the

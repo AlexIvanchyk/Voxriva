@@ -1,55 +1,46 @@
 # Voxriva
 
-**Open-source, self-hosted email and push notifications.**
+**Self-hosted email and push notifications for your application.**
 
-Manage templates, languages and deployments in a web dashboard. Integrate through
-the HTTP API or typed Python SDK, and use MCP for AI-assisted draft editing.
-Release notification content independently of your application, with delivery
-data and provider credentials in your infrastructure.
+When a customer signs up, your app asks Voxriva to send a welcome message.
+Your team can edit the wording, preview a translation and release or roll back
+a version from the dashboard. The app keeps using the same template key.
 
-**MIT license · Self-hosted · Web dashboard · HTTP API · Python SDK · MCP**
+**[Try the Docker demo](https://alexivanchyk.github.io/Voxriva/quickstart/#start-locally)** ·
+[Explore the dashboard](https://alexivanchyk.github.io/Voxriva/dashboard/)
 
-[Run locally](docs/quickstart.md) · [Dashboard](docs/dashboard.md) ·
-[API & SDK](docs/journeys/integrate.md) · [MCP](docs/journeys/mcp.md) ·
+The demo sends a welcome email to a local inbox. Open it, change the subject
+in the editor and see which version sent each message. You'll need Docker
+with Compose v2 and Python 3.10+. The quickstart has commands for Linux x86-64
+and Apple Silicon. No email provider account is needed.
+
+[![Northstar email template and its personalized live preview in the dashboard](docs/assets/screenshots/email-preview.jpg)](https://alexivanchyk.github.io/Voxriva/dashboard/)
+
+## What your team can do
+
+- **Release content independently.** Preview with sample data, publish a version
+  and choose when to activate it in each environment. Roll back to an earlier
+  version from the same dashboard.
+- **Use your own infrastructure and providers.** Run the dashboard and workers
+  alongside your services. Send email through SMTP or Amazon SES and push
+  through Firebase Cloud Messaging.
+- **Trace a send.** Open a notification to see its template version, provider
+  and delivery attempts. Your application can validate payloads before sending
+  and use an idempotency key to retry the same request.
+
+## Connect your application
+
+Send the template key, recipient and data such as the customer's first name
+through the HTTP API or Python SDK. An environment-scoped Delivery key
+selects the project and environment. AI clients can work on templates through
+MCP with a separate authoring credential.
+
+[API and Python examples](https://alexivanchyk.github.io/Voxriva/journeys/integrate/) ·
+[MCP setup](https://alexivanchyk.github.io/Voxriva/journeys/mcp/) ·
+[Self-hosting](https://alexivanchyk.github.io/Voxriva/self-hosting/) ·
 [Documentation](https://alexivanchyk.github.io/Voxriva/)
 
-- **Content releases without application releases:** preview, languages,
-  immutable versions, explicit environment deployments and rollback.
-- **Delivery under your control:** SMTP, Amazon SES and Firebase Cloud Messaging,
-  with local data, provider credentials and no mandatory hosted control plane.
-- **An integration you can inspect:** typed payloads, preflight validation,
-  idempotent HTTP retries and a history of pinned revisions and delivery attempts.
-
-[![Edit notification content alongside its rendered preview](docs/assets/screenshots/email-preview.jpg)](docs/dashboard.md)
-
-*Edit → preview → publish → deploy in the web dashboard. Email editing uses
-HTML/Jinja with a live preview.*
-
-## Run locally
-
-Start with the prebuilt Docker images from the latest published operator bundle.
-The [Quickstart](docs/quickstart.md#start-locally) shows where to download the
-bundle, how to verify its checksum and how to launch Voxriva.
-
-The launcher creates an isolated fictional workspace, verifies a welcome email in
-local Mailpit, and prints dashboard/inbox URLs and a private login-file location.
-Continue with [the first API request](docs/quickstart.md#load-local-credentials),
-[Python sync/async or curl](docs/journeys/integrate.md), or
-[AI-assisted template editing](docs/journeys/mcp.md).
-
-For an existing application, send a template key, recipient/device token and JSON
-context. The environment Delivery key selects the project and environment. See
-[the HTTP contract](docs/api.md) and [self-hosting guide](docs/self-hosting.md).
-
-To evaluate the layouts introduced in the 0.2.0 prerelease, follow the
-[Northstar layout walkthrough](docs/evaluate.md#inspect-northstar-email-layouts).
-
-## License and release status
-
-Own code and documentation use [MIT](LICENSE). Dependencies retain their own
-terms. The default stack includes source-available Redis 7.4. See the
-[release status](docs/release-status.md) and
-[third-party notices](THIRD_PARTY_NOTICES.md).
-
-Contributions, support, security reporting and community guidelines are available
-from [the project guide](docs/community.md).
+Voxriva's own code and documentation use the [MIT license](LICENSE). Dependencies
+have their own terms, including the default Redis distribution. See
+[release status and compatibility](https://alexivanchyk.github.io/Voxriva/release-status/),
+[third-party notices](THIRD_PARTY_NOTICES.md) and the [contribution guide](CONTRIBUTING.md).

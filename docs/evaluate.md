@@ -3,8 +3,9 @@
 For your first visit, follow [Run locally and send your first email](quickstart.md).
 This reference covers named examples, ports, generated state and lifecycle.
 
-The example launcher creates an isolated, source-built Compose installation with
-fictional data. Use it to evaluate template contracts, deployment resolution,
+The example launcher creates an isolated Compose installation with fictional
+data. The [Docker quickstart](quickstart.md#start-locally) uses a prebuilt
+application image. Use the demo to evaluate template contracts, deployment resolution,
 provider binding and delivery history before connecting your own application.
 It does not reset or seed an existing `voxriva` installation.
 
@@ -16,7 +17,7 @@ needs network access for image/package downloads and can take several minutes.
 For production requirements and supported scope, see [self-hosting](self-hosting.md)
 and [release status](release-status.md).
 
-From the repository root:
+For a development build from the repository root:
 
 ```sh
 python3 scripts/example.py
@@ -61,7 +62,8 @@ uses this exact fixture without a UI setup prerequisite.
 
 ## Inspect Northstar email layouts
 
-Check out the 0.2.0 source, then start a separate local example from the repository root:
+From the extracted 0.3.0 operator bundle (Linux x86-64) or a source checkout
+with layout support (0.2.0 or later), start a separate example:
 
 ```sh
 python3 scripts/example.py up --layout-preview --name northstar-layouts

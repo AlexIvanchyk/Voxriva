@@ -5,8 +5,9 @@ web interface. Application code keeps calling a stable template key while your
 team updates the content independently.
 
 [Run the local example](quickstart.md) and open its printed dashboard URL. The
-launcher prints the location of the private login file; the example already has
-a project, environment, template, deployment and local SMTP provider.
+launcher prints the location of the private login file. The **Northstar Market**
+workspace includes a template, an active deployment and a local inbox.
+[Change the welcome subject and compare two received emails](quickstart.md#change-the-subject).
 
 ## Edit → preview → publish → deploy
 

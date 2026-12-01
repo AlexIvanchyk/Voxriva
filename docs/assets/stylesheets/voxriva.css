@@ -26,7 +26,17 @@
 .md-typeset code { border-radius: .18rem; }
 .md-typeset .grid.cards > ul > li { border: 1px solid #dde2f0; border-radius: .55rem; box-shadow: none; }
 .md-typeset .grid.cards > ul > li:hover { border-color: #aaa5e9; box-shadow: 0 3px 12px #27326008; }
-.md-typeset .hero-lead { color: #526078; font-size: 1.05rem; max-width: 40rem; }
+.md-typeset .home-intro { display: grid; align-items: center; gap: 1.4rem; margin-bottom: 2rem; }
+.md-typeset .home-copy, .md-typeset .home-tour { min-width: 0; }
+.md-typeset .home-copy h1 { max-width: 17ch; margin: 0 0 .7rem; font-size: clamp(1.7rem, 3.8vw, 2.7rem); line-height: 1.08; }
+.md-typeset .home-copy h1 .headerlink { display: none; }
+.md-typeset .home-copy p { margin: .65rem 0; max-width: 43ch; }
+.md-typeset .home-copy p:last-child, .md-typeset .home-tour .tabbed-block > p:last-child { color: #526078; font-size: .75rem; }
+.md-typeset .home-tour .tabbed-set { margin: 0; }
+.md-typeset .home-tour .doc-media-link img { margin: .7rem 0 .3rem; }
+@media (min-width: 54em) {
+  .md-typeset .home-intro { grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr); gap: 2rem; }
+}
 .md-typeset .md-button { border-radius: .35rem; padding: .45rem 1rem; font-size: .78rem; margin-bottom: .4rem; }
 .md-typeset .md-button--primary { background: #514ad1; border-color: #514ad1; color: #fff; }
 .md-footer { background: #17223b; }
