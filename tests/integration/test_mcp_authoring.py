@@ -52,6 +52,7 @@ def runtime():
 @pytest.fixture
 def authoring_setup(store):
     with TestClient(application(store)) as client:
+        client.app.state.session_factory = store[1]
         sign_in(client)
         project = create(client, "/projects", name="Fictional Observatory")
         other = create(client, "/projects", name="Fictional Garden")
@@ -117,7 +118,7 @@ def changes_for(template, revision=1, subject="Updated {{ name }}"):
     )
 
 
-def test_authoring_management_roles_and_both_promotion_endpoints(authoring_setup):
+def test_authoring_management_roles_and_both_promotion_endpoints(authoring_setup, store):
     s = authoring_setup
     client = s["client"]
     a, b = [s[key]["id"] for key in ("project", "other")]
@@ -168,7 +169,7 @@ def test_authoring_management_roles_and_both_promotion_endpoints(authoring_setup
             scopes=["templates:read", *scopes],
         )["token"]
 
-    with TestClient(client.app) as session:
+    with TestClient(application(store)) as session:
         sign_in(session, editor)
         for scope in ("templates:deploy", "templates:manage", "templates:global"):
             assert (
@@ -259,8 +260,8 @@ def test_authoring_management_roles_and_both_promotion_endpoints(authoring_setup
         )[0]
         == 403
     )
-    with TestClient(client.app) as session:
-        account = sign_in(session, deployment_admin)["account"]
+    with TestClient(application(store)) as session:
+        account = sign_in(session, deployment_admin).json()["account"]
     assert (
         client.patch(
             f"{ROOT}/projects/{a}/members/{account['id']}",
@@ -830,7 +831,6 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
         for name in ("staging", "production")
     ]
     api = s["client"].app
-    api.state.session_factory = s["factory"]
 
     async def scenario(upstream: httpx.AsyncClient):
         url = "http://mcp.test/mcp"
@@ -1240,7 +1240,6 @@ def test_authoring_authenticates_before_reading_and_bounds_streaming_body(
     s = authoring_setup
     dashboard = s["client"]
     api = dashboard.app
-    api.state.session_factory = s["factory"]
     path = f"{AUTHORING_PATH}/list_templates"
     monkeypatch.setattr(
         "backend.app.features.management.authoring_router.MAX_AUTHORING_BODY_BYTES", 16

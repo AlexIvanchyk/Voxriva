@@ -2,7 +2,8 @@
 
 Ask your AI client to find templates, propose changes across languages and show
 diffs with rendered previews. Review the proposal, then explicitly save the
-approved drafts. Publication and deployment remain separate dashboard actions.
+approved drafts. Publishing and deploying through MCP require separate
+confirmation, credential scopes and live roles.
 
 For example: “Update the welcome email's wording in English and Ukrainian.
 Preserve its variable contract and show both diffs and previews before saving.”
@@ -68,10 +69,11 @@ ending in `/mcp` if clients connect through a different host, port, or proxy.
 ## Issue, inspect and revoke access
 
 Delivery keys (`vxk_…`) only authorize delivery and are rejected by MCP. Management
-credentials (`vxm_…`) belong to an existing dashboard account and contain an
-explicit nonempty set of project IDs, `templates:read` and optionally
-`templates:write`. They expire in 1–90 days (30 by default). Only SHA-256 hashes
-are stored. The plaintext token is returned once at issue time.
+credentials (`vxm_…`) belong to an existing dashboard account and require
+`templates:read`. Choose explicit projects. Installation administrators may opt
+in to `templates:global`, which allows a credential without project IDs. Tokens
+expire in 1–90 days (30 by default). Only SHA-256 hashes are stored. The plaintext
+token is returned once at issue time.
 
 Issue credentials through the account-authenticated CLI, the session/CSRF-protected
 management API or **API keys → Purpose → Template / MCP**. The API is
@@ -80,11 +82,13 @@ management API or **API keys → Purpose → Template / MCP**. The API is
 listing returns metadata, never hashes or saved plaintext. Users list/revoke
 their own credentials; installation administrators may revoke a known ID.
 
-Select explicit projects, read/read-write scopes and an expiry. Current account
-roles constrain issuance and every later operation. Read-only viewers can issue
-read credentials; write needs template editor/admin permission. Selecting all
-projects is a snapshot rather than wildcard future access. Shared-template writes
-still require credential coverage and editor access in every connection.
+Select projects, scopes and an expiry. Current account roles constrain issuance
+and every later operation. Viewers can issue read credentials. Writing and
+publishing use separate `templates:write` and `templates:publish` scopes and need
+template editor access. `templates:deploy` and `templates:manage` need project
+administrator access. Selecting all projects captures the current IDs. Shared
+draft writes and publication require access and credential coverage in every
+connection.
 
 The endpoint is deployment-specific: local Compose uses a separate loopback
 port; production may route `/mcp` on the dashboard host. There is no automatic
@@ -133,9 +137,8 @@ committed save or cancel a transaction already in progress.
 A shared template is readable through at least one connected project both in the
 credential and in the user's live access. Writing requires editor/admin access
 and credential coverage in **every** connected project. Credential responses hide
-project identities outside the credential scope. Unconnected, installation-only
-templates are deliberately unavailable in this first project-scoped MCP release;
-connect them through the dashboard before authoring them through MCP.
+project identities outside the credential scope. Accessing installation-only
+templates requires an installation administrator and `templates:global`.
 
 ## Tools and editing workflow
 
@@ -151,11 +154,16 @@ connect them through the dashboard before authoring them through MCP.
 | `preview` | Validate/render saved draft, unsaved proposal or immutable version |
 | `plan_changes` | Side-effect-free unified diffs and previews for draft replacements |
 | `apply_changes` | Explicitly save the reviewed replacements with revision checks |
+| `list_projects`, `list_environments` | Discover targets within credential scope |
+| `layout_options`, `rename_variable`, `validate_image` | Inspect layout choices and validate proposed content |
+| `bind_projects`, `set_primary_language`, `delete_template` | Manage the template library with explicit confirmation |
+| `publish` | Publish an exact draft revision with explicit confirmation |
+| `list_deployments`, `resolve_deployment` | Inspect configured and effective versions |
+| `deploy`, `promote`, `rollback`, `clear_deployment`, `set_fallback` | Manage rollout with explicit confirmation |
 
-Use the dashboard to find project and environment IDs, change project bindings
-or the primary language, delete unpublished templates, and publish and deploy
-versions of templates and layouts. See the [workspace guide](docs/workspace-guide.md)
-for publication, deployment history, and rollback.
+Use the target's current generation and effective version when submitting a
+rollout change. See the [workspace guide](docs/workspace-guide.md) for dashboard
+publication, deployment history and rollback.
 
 For email layouts, call `list_templates` with `is_layout: true` and a
 `project_id` to find layouts connected to that project. Use `is_layout: false`
@@ -171,7 +179,8 @@ to follow the active deployment or include a published `version_id` from
 `project_id` and `environment_id` in the `preview` payload or on the change
 item in `plan_changes` and `apply_changes`. The target in a change item is
 covered by the plan hash. The preview response identifies the resolved layout
-version. Publish and deploy both layouts and letters from the dashboard.
+version. Publish and deploy layouts and letters through the dashboard or with
+the corresponding MCP scopes and confirmation.
 
 For example, changing a logo across languages:
 
@@ -187,8 +196,8 @@ For example, changing a logo across languages:
 4. After explicit user approval, call `apply_changes` with the identical
    `changes`, the returned `confirmed_plan_hash` and `confirm: true`.
 5. Inspect **all** item results. Read conflicting branches again and produce a
-   new reviewed plan for those branches. Publication and deployment remain
-   separate dashboard workflows.
+   new reviewed plan for those branches. Confirm publication and deployment
+   separately when those actions are requested.
 
 The hash binds confirmation to the exact canonical proposal, including revisions.
 It is not a stored approval, secret, signature or proof of a human's consent. The
@@ -210,10 +219,11 @@ ends before any results arrive, re-read every affected branch before retrying.
 An earlier item may have committed while a later item was still in progress.
 
 All proposals have 1–20 unique branch entries and at most 6 MB total JSON. Apply
-requires a matching hash and explicit confirmation and rejects rendered validation
-errors for that item. Structural input failures save nothing. Incomplete drafts
-can still be created and worked on through previews; fix preview errors before
-applying them through this MCP workflow. Published versions remain immutable.
+requires a matching hash and explicit confirmation. By default a preview error
+blocks saving that item. To save an incomplete draft, set `allow_invalid_preview`
+on the item before planning, review the reported errors, then confirm the same
+proposal. Structural input failures save nothing. Published versions remain
+immutable.
 
 ## Rendering and security boundaries
 

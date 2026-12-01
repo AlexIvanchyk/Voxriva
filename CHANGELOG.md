@@ -14,6 +14,9 @@ are recorded here. Releases remain prereleases; see
 - Create templates, add languages and fork branches from MCP. Read saved drafts
   and immutable versions, review diffs and previews, then save approved draft
   replacements with revision checks.
+- Confirm publication, deployment, promotion and rollback through MCP with separate
+  credential scopes and live role checks. Installation administrators can opt in
+  to the global template library.
 - Create separate Delivery and Template / MCP credentials in the dashboard and
   open connection instructions for the chosen credential type.
 - Bundle matching application and MCP images with the operator Compose files.

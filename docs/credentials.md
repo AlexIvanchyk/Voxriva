@@ -33,11 +33,12 @@ configuration. Do not reuse the example's administrator password or tokens.
 
 ## Template / MCP credentials
 
-Credentials belong to an existing account, name 1–100 explicit projects, and
-expire in 1–90 days (30 by default). `templates:read` is mandatory; write is an
-additional scope, not a replacement. Issuance cannot grant roles the account
-does not hold. Selecting all available projects snapshots current IDs rather
-than granting future-project access.
+Credentials belong to an existing account and expire in 1–90 days (30 by default).
+Select up to 100 explicit projects. A credential needs at least one project unless
+an installation administrator selects `templates:global`. `templates:read` is
+mandatory. Write, publish, deploy and library management have separate scopes.
+Issuance cannot grant roles the account does not hold. Selecting all available
+projects snapshots the current IDs.
 
 Each request and batch item reloads the credential, account and live permissions.
 Revocation, expiry or membership removal affects later calls on an existing
@@ -46,8 +47,8 @@ cannot be treated as cancelled by revocation.
 
 A shared template is readable through at least one project present in both the
 credential and current account access. Writing requires editor/admin permission
-and credential coverage in **every connected project**. Unconnected
-installation-only templates are outside project-scoped MCP access.
+and credential coverage in **every connected project**. Installation-only
+templates require an installation administrator and `templates:global`.
 
 Issue/list/revoke through the session-protected `/api/v1/management-credentials`
 API, the credential CLI, or the secondary [API keys UI reference](workspace-guide.md#environments-and-delivery-keys).

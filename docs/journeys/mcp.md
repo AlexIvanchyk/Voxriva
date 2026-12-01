@@ -3,7 +3,8 @@
 Ask an AI client to find a template, adjust wording or languages, and show diffs
 and rendered previews before saving. Voxriva's self-hosted MCP service gives the
 client scoped access to drafts, typed variables and version history. Your client
-provides the AI model; publish and deploy remain explicit dashboard actions.
+provides the AI model. Publishing and deployment require separate confirmation
+and credential scopes when performed through MCP.
 
 For your first Voxriva launch from Docker images, start with the
 [Voxriva Quickstart](../quickstart.md#start-locally). This guide sets up a
@@ -133,7 +134,8 @@ For an editing session with a write credential:
 The client should read exact branch revisions, call `plan_changes`, show each
 diff/preview, and use `apply_changes` only for the approved identical proposal.
 Review every batch result; partial saves and revision conflicts are possible.
-Then open the dashboard to inspect, publish and deploy the saved content.
+Inspect the saved content in the dashboard. Publish and deploy there, or use the
+separate MCP tools with the required credential scopes and explicit confirmation.
 
 See the [complete MCP tools and workflow](../../MCP.md#tools-and-editing-workflow)
 for layout discovery, scoped previews, payloads, concurrency and limits. An authoring preview
