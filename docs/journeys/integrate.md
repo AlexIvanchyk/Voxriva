@@ -105,6 +105,20 @@ target, locale and context as `send`. The HTTP equivalent is
 `POST /api/v1/notifications/validate`, with the same body and Delivery key,
 without an Idempotency-Key header.
 
+From the extracted demo directory, after [loading the local credentials](../quickstart.md#load-local-credentials),
+check the welcome payload and the version that would handle it:
+
+```sh
+curl --silent --show-error --fail-with-body --noproxy '*' \
+  "$VOXRIVA_URL/api/v1/notifications/validate" \
+  -H "Authorization: Bearer $VOXRIVA_API_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary @docs/examples/welcome.json
+```
+
+A valid payload returns HTTP 200, `valid: true`, a template version ID and
+a provider revision ID.
+
 It checks current deployment/provider resolution, decryptability, target,
 schema/defaults, rendering and transport-size constraints. It returns the resolved
 version IDs and fallback metadata. It does not call the provider, verify live

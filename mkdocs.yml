@@ -85,7 +85,8 @@ nav:
       - 0.1.1 container and SDK prerelease: releases/0.1.1.md
       - 0.1.0 source prerelease: releases/0.1.0.md
   - Run locally:
-      - Quickstart and first email: quickstart.md
+      - Try the Docker demo: quickstart.md
+      - Troubleshoot your first email: demo-troubleshooting.md
       - Local example reference: evaluate.md
   - Dashboard:
       - Content and delivery tour: dashboard.md

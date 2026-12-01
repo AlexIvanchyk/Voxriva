@@ -3,19 +3,20 @@
 The application, frontend and Python SDK source are version **0.3.0**. See the
 [0.3.0 prerelease notes](releases/0.3.0.md) for changes and upgrade steps.
 
-The published images, operator bundle and PyPI SDK listed below are **0.1.1**.
-The images target **linux/amd64**. No production support SLA or measured capacity
-guarantee is published. The earlier source-only 0.1.0 release remains available.
+For the [local Docker demo](quickstart.md#start-locally), use the **0.3.0**
+release bundle on Linux x86-64 or the native **0.1.1** application image on
+Apple Silicon. Both routes run the Northstar first-email example. The Apple
+Silicon route demonstrates the features available in 0.1.1.
 
 ## Where to get it
 
 | Component | Distribution |
 | --- | --- |
-| Source | [0.1.1 release](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.1.1) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.1.1) |
-| Application | [`ghcr.io/alexivanchyk/voxriva:0.1.1`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva), public |
-| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.1.1`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp), public |
-| Operator download | [Voxriva-0.1.1-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/Voxriva-0.1.1-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.1.1/OPERATOR-SHA256SUMS); [quickstart](quickstart.md) |
-| Python delivery SDK | [`voxriva-sdk==0.1.1` on PyPI](https://pypi.org/project/voxriva-sdk/0.1.1/); the matching version is also bundled with the application |
+| Source | [0.3.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.3.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.3.0) |
+| Application | [`ghcr.io/alexivanchyk/voxriva:0.3.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64. The Apple Silicon demo uses the ARM64 variant of `ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch` with the 0.1.1 launcher. |
+| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.3.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 |
+| Operator download | [Voxriva-0.3.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0/Voxriva-0.3.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0/OPERATOR-SHA256SUMS) |
+| Python delivery SDK | The 0.3.0 application includes the matching 0.3.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
 | Documentation | [Public documentation](https://alexivanchyk.github.io/Voxriva/) |
 
 Runtime installation needs no maintainer-hosted control plane, telemetry account
@@ -47,7 +48,7 @@ These materials document the distributed components; they are not a blanket lega
 | Area | Current scope |
 | --- | --- |
 | CI target | Ubuntu 24.04 x86-64, Python 3.13, Node.js 22 and pinned Chromium |
-| Local example launcher | Host Python 3.10+ on macOS/Linux, Docker Engine and Compose v2; downloaded images target linux/amd64 |
+| Local example launcher | Host Python 3.10+ on macOS/Linux, Docker Engine and Compose v2. See the [platform-specific image and launcher pair](quickstart.md#start-locally). |
 | Native development | Python 3.12+ and Node.js 22+; separately configured PostgreSQL/Redis |
 | Delivery SDK | Python 3.10+ and HTTPX; sync and async clients |
 | Production tooling | One Linux Docker host, Engine 28+, Compose v2, PostgreSQL 17, Redis and operator-supplied TLS; data tools need Python 3.11+ |
@@ -72,6 +73,13 @@ must match release metadata. Back up the database and complete keyring before
 upgrading and follow the [upgrade/restore runbook](../PRODUCTION.md).
 
 ## Verification
+
+The [0.3.0 release candidate](https://github.com/AlexIvanchyk/Voxriva/actions/runs/46717640722/job/142899810622)
+ran the operator bundle on Linux AMD64 and checked receipt of the Northstar
+email in Mailpit. The [published digests](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0/published-digests.json)
+identify the application and MCP images promoted from that candidate.
+
+### Earlier 0.1.1 release
 
 The [full candidate checks](https://github.com/AlexIvanchyk/Voxriva/actions/runs/45886294396)
 passed, including all six E2E suites, exact-image runtime tests, HIGH/CRITICAL

@@ -1,151 +1,125 @@
-# Run locally and send your first email
+# Try Voxriva with Docker
 
-Start an isolated Voxriva installation, explore the dashboard and send a welcome
-email through the HTTP API. The launcher supplies fictional content, credentials
-and a local Mailpit inbox, so no cloud account or dashboard setup is needed.
-
-## Requirements
-
-Have Docker Engine with Compose v2 running and host Python 3.10+ on macOS/Linux.
-Check your selected release's notes for supported image platforms.
+Run a fictional shop called **Northstar Market** on your computer. The demo sends
+a personalized welcome email to Mailpit, a local test inbox. Once you see the
+first email, you can change its subject and send a second one from the new version.
 
 ## Download and start { #start-locally }
 
-Open the [Voxriva releases](https://github.com/AlexIvanchyk/Voxriva/releases) and
-select the latest published release that includes `Voxriva-<version>-operator.tar.gz`.
-Download that archive and `OPERATOR-SHA256SUMS` from the same release. The bundle
-pins the Docker images to its version. Set `VERSION` to the version shown in the
-downloaded filename, then verify the archive and run the launcher:
+Start Docker with **Compose v2** and have **Python 3.10+** and `curl` available.
+Choose your platform and paste its block into a terminal from a directory where
+you want to keep the demo. Docker downloads the prebuilt images on the first
+run. The launcher creates the workspace, login and local mail provider for you.
+
+=== "Linux x86-64 · 0.3.0"
+
+    The 0.3.0 release bundle contains the Compose files and launcher for the
+    Linux AMD64 image. The block verifies the downloaded bundle before starting it.
+
+    ```sh
+    mkdir voxriva-demo && cd voxriva-demo &&
+      release=https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0 &&
+      curl -fsSLO "$release/Voxriva-0.3.0-operator.tar.gz" &&
+      curl -fsSLO "$release/OPERATOR-SHA256SUMS" &&
+      sha256sum --check OPERATOR-SHA256SUMS &&
+      tar -xzf Voxriva-0.3.0-operator.tar.gz &&
+      cd Voxriva-0.3.0 &&
+      python3 scripts/example.py
+    ```
+
+=== "Mac with Apple Silicon · 0.1.1"
+
+    Use the native ARM image for this demo on an M-series Mac. The 0.1.1 source
+    archive supplies its matching launcher and Compose files. The `--image`
+    option runs the prebuilt application. Features introduced in later releases,
+    such as reusable email layouts, require a newer version.
+
+    ```sh
+    mkdir voxriva-demo && cd voxriva-demo &&
+      curl -fsSL -o Voxriva-0.1.1.tar.gz https://github.com/AlexIvanchyk/Voxriva/archive/refs/tags/v0.1.1.tar.gz &&
+      tar -xzf Voxriva-0.1.1.tar.gz &&
+      cd Voxriva-0.1.1 &&
+      python3 scripts/example.py --image ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch
+    ```
+
+Keep this terminal in the extracted directory for the rest of the guide.
+See [release status](release-status.md) for image platforms and the
+[local example reference](evaluate.md) for source builds and named demos.
+
+## Open your first email { #open-the-dashboard-and-inbox }
+
+When the terminal prints **First email received in Mailpit**, open the **Email**
+URL. It takes you straight to **A warm welcome to Northstar, Sofia**. The two
+images in the message came through local SMTP.
+
+Open the printed **App** URL and sign in with the credentials in the file
+listed under **Login**. In **Notifications**, open the Northstar delivery.
+Under **Template used** you'll see `main · v1 · en`. This is the version that
+produced Sofia's email. The launcher picks available ports, so use the URLs
+it prints. You can [stop here](#stop-or-remove-the-example) or try the edit below.
+
+## Change the subject and send a second email { #change-the-subject }
+
+1. Open **Templates → Welcome to Northstar → Draft editor**. In **Email subject**,
+   enter `Your Northstar account is ready, {{ first_name }}`. In **Live preview**
+   the subject now ends in **Sofia**.
+2. Select **Save draft**, then **Publish version**. In the review dialog, enter
+   the publication note `Update welcome subject` and confirm **Publish version**.
+   You have created v2. The **Deployments** tab still shows v1 for **Northstar Market / local**.
+3. In that row, select **Deploy**, choose **English · en · main · v2** under
+   **Published version** and confirm **Deploy**. The next send to `local` now uses v2.
+
+### Load local credentials
+
+In the same terminal, load the demo's URL and Delivery key from its private
+state file. Run this with shell tracing turned off. For a named demo, replace
+`local` in the path with its name.
 
 ```sh
-VERSION='replace-with-version'
-shasum -a 256 -c OPERATOR-SHA256SUMS &&
-  tar -xzf "Voxriva-${VERSION}-operator.tar.gz" &&
-  cd "Voxriva-${VERSION}" &&
-  python3 scripts/example.py
+demo_state=output/example/local/state.json
+export VOXRIVA_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_url"])' "$demo_state")"
+export VOXRIVA_API_KEY="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["delivery_key"])' "$demo_state")"
 ```
 
-For development from a source checkout, the same launcher builds locally:
+### Send the new version { #send-the-first-message }
 
-```sh
-python3 scripts/example.py
-```
-
-The command prepares and deploys `northstar-welcome`, binds local Mailpit SMTP,
-creates a Delivery key and verifies one sample through the API, relay and worker.
-It prints an App URL, an Email URL and the location of your private login file.
-Use those actual URLs; ports are selected automatically.
-
-To evaluate the layouts introduced in the 0.2.0 prerelease, follow the
-[Northstar layout walkthrough](evaluate.md#inspect-northstar-email-layouts).
-
-## Open the dashboard and inbox
-
-Sign in at the printed App URL using `output/example/local/access.txt`. Open
-**Templates** to inspect `northstar-welcome`, **Deployments** to see the active
-version, and **Notifications** to inspect the verified sample. Open the printed
-Email URL to see the received message in Mailpit.
-
-You can edit and preview a draft without sending. Publish and deploy separately
-when you want future API requests to use changed content. The following request
-uses the original fixture contract; follow [the dashboard tour](dashboard.md)
-after the first send if you want to change that contract.
-
-## Load local credentials
-
-The default example stores its actual URL/key in private state. In a shell with
-command tracing disabled, load them without printing the key:
-
-```sh
-export VOXRIVA_URL="$(python3 -c 'import json; print(json.load(open("output/example/local/state.json"))["base_url"])')"
-export VOXRIVA_API_KEY="$(python3 -c 'import json; print(json.load(open("output/example/local/state.json"))["delivery_key"])')"
-```
-
-For a named example, replace `local` in both paths. For your own installation,
-provide the installation root URL and an environment **Delivery** key through
-your application secret configuration. Dashboard and Template / MCP credentials
-cannot submit runtime notifications.
-
-## Validate and send { #send-the-first-message }
-
-[welcome.json](examples/welcome.json) is the complete runtime request. The
-fixture's published defaults supply the omitted banner and phone; synthetic
-preview data supplies nothing at delivery time. Edit this file to try your own
-valid values, keeping the published contract in mind.
-
-```sh
-curl --silent --show-error --fail-with-body --noproxy '*' \
-  "$VOXRIVA_URL/api/v1/notifications/validate" \
-  -H "Authorization: Bearer $VOXRIVA_API_KEY" \
-  -H 'Content-Type: application/json' \
-  --data-binary @docs/examples/welcome.json
-```
-
-Expect HTTP 200, `valid: true` and the resolved template/provider revision IDs.
-This request creates no notification and contacts neither provider nor broker.
-A later send resolves active deployments again.
+The included [welcome request](examples/welcome.json) uses the same template
+key, this time for **Taylor**. Submit it once:
 
 ```sh
 curl --silent --show-error --fail-with-body --noproxy '*' \
   "$VOXRIVA_URL/api/v1/notifications" \
   -H "Authorization: Bearer $VOXRIVA_API_KEY" \
+  -H 'Idempotency-Key: demo:welcome:subject-v2' \
   -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: docs:welcome:001' \
   --data-binary @docs/examples/welcome.json \
-  --dump-header /tmp/voxriva-accepted.headers \
-  --output /tmp/voxriva-accepted.json
-
-python3 - <<'PY'
-import json
-from pathlib import Path
-accepted = json.loads(Path("/tmp/voxriva-accepted.json").read_text())
-print(accepted["id"], accepted["status"], accepted["replayed"])
-print(accepted["status_url"])
-PY
+  --write-out '\nHTTP %{http_code}\n'
 ```
 
-Expect HTTP 202 and `Location: /api/v1/notifications/<returned-id>`. A new
-acceptance returns `replayed: false`; repeating the command unchanged returns the
-same ID with `replayed: true`, possibly already Sent. Reuse the original key/body
-after a timeout. Change the key only for a new intended message; changing this
-payload while retaining the key produces HTTP 409.
+Expect HTTP 202 and a notification `id`. If your connection drops, repeat
+the same command. Its idempotency key identifies this send, so a retry
+returns the same notification.
 
-## Inspect the outcome
+### Compare the two emails { #inspect-the-outcome }
 
-```sh
-export VOXRIVA_NOTIFICATION_ID="$(python3 -c 'import json; print(json.load(open("/tmp/voxriva-accepted.json"))["id"])')"
-curl --silent --show-error --fail-with-body --noproxy '*' \
-  "$VOXRIVA_URL/api/v1/notifications/$VOXRIVA_NOTIFICATION_ID" \
-  -H "Authorization: Bearer $VOXRIVA_API_KEY"
-```
+In the Mailpit tab, choose **Return to inbox**. Look for **Your Northstar
+account is ready, Taylor** alongside Sofia's original welcome message. In the
+Voxriva dashboard, open **Notifications** and inspect **Template used** on each
+record. Taylor's uses `main · v2 · en` and Sofia's still shows `main · v1 · en`.
 
-Status can initially be `queued` or `processing`; query again after the worker
-runs. The isolated SMTP path should reach `sent`. Inspect `attempts`,
-`template_version_id`, `provider_revision_id` and `resolution` in the response.
-API-key responses mask the email recipient.
-
-Open the Mailpit URL printed by the launcher to inspect the new actual message.
-Sent itself establishes SMTP acceptance; Mailpit receipt is a separate local
-observation. Neither result proves delivery to an external inbox.
-
-Continue with [Python sync/async clients](journeys/integrate.md), the exact
-[Delivery API](api.md), [retry/idempotency semantics](journeys/operate.md) or
-[template contracts](journeys/email.md). No cloud account is needed for this
-example. FCM and verified SES receipt events have separate provider prerequisites.
+[Send from Python or validate a request](journeys/integrate.md) ·
+[Troubleshoot an email](demo-troubleshooting.md)
 
 ## Stop or remove the example
+
+From the same directory, pause the demo and keep both emails:
 
 ```sh
 python3 scripts/example.py stop
 ```
 
-Stopping preserves the workspace. To permanently delete only this example's
-owned resources and generated credentials:
+To resume, run `python3 scripts/example.py` in that directory. The launcher
+uses the saved image and verifies the original email. To permanently delete
+the demo workspace, inbox and generated credentials, run `python3 scripts/example.py remove`.
 
-```sh
-python3 scripts/example.py remove
-```
-
-See [the local example reference](evaluate.md) for named installations, explicit
-ports, reruns and isolation. Use [self-hosting](self-hosting.md) for a persistent
-installation.
+For an installation that will handle real messages, follow [self-hosting](self-hosting.md).
