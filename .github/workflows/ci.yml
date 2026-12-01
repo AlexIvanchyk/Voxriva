@@ -288,8 +288,12 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: |
-          start=$SECONDS
-          trap 'printf "- %s E2E scenario including Compose setup and teardown — %ss\n" "$SUITE" "$((SECONDS - start))" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          SECONDS=0
+          report_duration() {
+            printf -- '- %s E2E scenario including Compose setup and teardown — %ss\n' \
+              "$SUITE" "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+          }
+          trap report_duration EXIT
           bash .github/scripts/e2e.sh "$SUITE"
       - name: Retain sanitized outcome only
         if: always()
@@ -327,7 +331,7 @@ jobs:
             test "$TRIVY_RESULT" = success
             test "$E2E_IMAGES_RESULT" = success
             test "$E2E_RESULT" = success
-            printf 'Full CI passed for `%s`, including seven E2E jobs.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Full CI passed for %s, including seven E2E jobs.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           else
             test "$RUNTIME_REQUIRED" = false
             test "$BACKEND_RESULT" = skipped
@@ -335,6 +339,6 @@ jobs:
             test "$TRIVY_RESULT" = skipped
             test "$E2E_IMAGES_RESULT" = skipped
             test "$E2E_RESULT" = skipped
-            printf 'Documentation and workflow policy passed for `%s`. Runtime jobs were skipped.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Documentation and workflow policy passed for %s. Runtime jobs were skipped.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: .
