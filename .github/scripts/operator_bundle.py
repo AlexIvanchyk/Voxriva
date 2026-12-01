@@ -21,7 +21,7 @@ FILES = (
 )
 
 
-def contents(root, version, revision):
+def contents(root, version, revision, application_package="alexivanchyk/voxriva", mcp_package="alexivanchyk/voxriva-mcp"):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version):
         raise ValueError("Invalid version")
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
@@ -32,8 +32,20 @@ def contents(root, version, revision):
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Missing regular operator input: {name}")
         data[name] = path.read_bytes()
-    application = f"ghcr.io/alexivanchyk/voxriva:{version}"
-    mcp = f"ghcr.io/alexivanchyk/voxriva-mcp:{version}"
+    for package in (application_package, mcp_package):
+        if not re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+", package):
+            raise ValueError(f"Invalid operator image package: {package}")
+    application = f"ghcr.io/{application_package}:{version}"
+    mcp = f"ghcr.io/{mcp_package}:{version}"
+    env_name = "deploy/production.env.example"
+    production_env = data[env_name].decode()
+    for key, image in (("VOXRIVA_IMAGE", application), ("VOXRIVA_MCP_IMAGE", mcp)):
+        production_env, count = re.subn(
+            rf"^{key}=.*$", f"{key}={image}", production_env, flags=re.MULTILINE,
+        )
+        if count != 1:
+            raise ValueError(f"Expected one production setting: {key}")
+    data[env_name] = production_env.encode()
     compose = (root / "compose.yaml").read_text()
     marker = "  image: voxriva:local\n  build: .\n"
     if compose.count(marker) != 1:
@@ -47,7 +59,7 @@ def contents(root, version, revision):
         compose = compose.replace(f"image: {old}\n", f"image: {pinned[1]}\n")
     data["compose.yaml"] = compose.encode()
     overlay = (root / "compose.mcp.yaml").read_text()
-    overlay = overlay.replace(overlay.splitlines()[0], "# Optional prebuilt MCP overlay; same database and migration revision as the API.")
+    overlay = overlay.replace(overlay.splitlines()[0], "# Optional prebuilt MCP overlay; connects to the Voxriva API.")
     marker = "    image: voxriva-mcp:local\n    build:\n      context: .\n      dockerfile: Dockerfile.mcp\n"
     if overlay.count(marker) != 1:
         raise ValueError("Source MCP Compose image changed")
@@ -77,9 +89,11 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--application-package", default="alexivanchyk/voxriva")
+    parser.add_argument("--mcp-package", default="alexivanchyk/voxriva-mcp")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    data = contents(args.root, args.version, args.revision)
+    data = contents(args.root, args.version, args.revision, args.application_package, args.mcp_package)
     with args.output.open("xb") as stream, gzip.GzipFile(fileobj=stream, mode="wb", filename="", mtime=0) as compressed, tarfile.open(fileobj=compressed, mode="w") as archive:
         for name, value in sorted(data.items()):
             item = tarfile.TarInfo(f"Voxriva-{args.version}/{name}")

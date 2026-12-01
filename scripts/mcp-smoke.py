@@ -49,7 +49,12 @@ async def main():
             {
                 "name": "Disposable MCP smoke",
                 "project_ids": [project["id"]],
-                "scopes": ["templates:read", "templates:write"],
+                "scopes": [
+                    "templates:read",
+                    "templates:write",
+                    "templates:publish",
+                    "templates:deploy",
+                ],
             },
         )
         async with httpx2.AsyncClient(
@@ -60,7 +65,13 @@ async def main():
             ) as client:
                 discovery = await client.list_tools()
                 names = sorted(tool.name for tool in discovery.tools)
-                assert len(names) == 12 and "publish" not in names
+                assert {
+                    "publish",
+                    "deploy",
+                    "promote",
+                    "rollback",
+                    "clear_deployment",
+                } <= set(names)
 
                 async def call(name, **arguments):
                     response = await client.call_tool(name, arguments)
@@ -112,12 +123,17 @@ async def main():
                     },
                 )
                 assert language["ok"]
-                # Publishing is a separate authorized dashboard operation to set up
-                # a historical source, never an MCP tool or automatic side effect.
-                version = await post(
-                    f"/templates/{template['id']}/publish",
-                    {"branch_id": template["branch_id"], "expected_revision": 1},
-                )
+                version = (
+                    await call(
+                        "publish",
+                        template_id=template["id"],
+                        payload={
+                            "branch_id": template["branch_id"],
+                            "expected_revision": 1,
+                        },
+                        confirm=True,
+                    )
+                )["result"]
                 branch = await call(
                     "create_branch",
                     template_id=template["id"],
@@ -162,11 +178,17 @@ async def main():
                     layout["id"]
                 ]
                 assert found["result"]["items"][0]["is_layout"]
-                layout_path = f"/templates/{layout['id']}"
-                published_layout = await post(
-                    layout_path + "/publish",
-                    {"branch_id": layout["branch_id"], "expected_revision": 1},
-                )
+                published_layout = (
+                    await call(
+                        "publish",
+                        template_id=layout["id"],
+                        payload={
+                            "branch_id": layout["branch_id"],
+                            "expected_revision": 1,
+                        },
+                        confirm=True,
+                    )
+                )["result"]
                 project_path = f"/projects/{project['id']}"
                 environment = await post(
                     project_path + "/environments", {"name": "layout-mcp"}
@@ -178,16 +200,20 @@ async def main():
                     "project_id": project["id"],
                     "environment_id": environment["id"],
                 }
-                await post(
-                    layout_path + "/deployments/deploy",
-                    {
+                rolled_out = await call(
+                    "deploy",
+                    template_id=layout["id"],
+                    confirm=True,
+                    payload={
                         **target,
                         "scope": "environment",
                         "locale": "en",
                         "expected_generation": 0,
+                        "expected_effective_version_id": None,
                         "version_id": published_layout["id"],
                     },
                 )
+                assert rolled_out["result"]["generation"] == 1
                 proposal = {**draft, "layout": {"template_id": layout["id"]}}
                 explicit = await call(
                     "preview",
@@ -303,14 +329,76 @@ async def main():
         with tempfile.NamedTemporaryFile(mode="w", dir="/tmp") as token_file:
             token_file.write(issued["token"])
             token_file.flush()
+            environment = {
+                "VOXRIVA_MCP_API_URL": "http://api:8000",
+                "VOXRIVA_MCP_TOKEN_FILE": token_file.name,
+            }
+            # Use the same platform setting as the Compose smoke services.
+            if "OPENSSL_armcap" in os.environ:
+                environment["OPENSSL_armcap"] = os.environ["OPENSSL_armcap"]
             parameters = StdioServerParameters(
                 command=sys.executable,
                 args=["-m", "backend.mcp_server", "--transport", "stdio"],
-                env={**os.environ, "VOXRIVA_MCP_TOKEN_FILE": token_file.name},
+                env=environment,
             )
             async with Client(parameters) as local:
-                response = await local.call_tool("list_templates", {"query": "welcome"})
-                assert response.structured_content["result"]["total"] == 1
+
+                async def stdio(name, **arguments):
+                    response = await local.call_tool(name, arguments)
+                    assert not response.is_error, name
+                    return response.structured_content
+
+                current = (
+                    await stdio(
+                        "get_template",
+                        template_id=template["id"],
+                        branch_id=template["branch_id"],
+                    )
+                )["result"]
+                latest = (
+                    await stdio(
+                        "publish",
+                        template_id=template["id"],
+                        confirm=True,
+                        payload={
+                            "branch_id": current["branch_id"],
+                            "expected_revision": current["draft_revision"],
+                        },
+                    )
+                )["result"]
+                assignment = {
+                    **target,
+                    "scope": "environment",
+                    "locale": "en",
+                    "expected_generation": 0,
+                    "expected_effective_version_id": None,
+                }
+                assert (
+                    await stdio(
+                        "deploy",
+                        template_id=template["id"],
+                        confirm=True,
+                        payload={**assignment, "version_id": latest["id"]},
+                    )
+                )["ok"]
+                resolved = (
+                    await stdio(
+                        "resolve_deployment", template_id=template["id"], **target
+                    )
+                )["result"]
+                assert resolved["version"]["id"] == latest["id"]
+                assert (
+                    await stdio(
+                        "clear_deployment",
+                        template_id=template["id"],
+                        confirm=True,
+                        payload={
+                            **assignment,
+                            "expected_generation": 1,
+                            "expected_effective_version_id": latest["id"],
+                        },
+                    )
+                )["ok"]
         response = await dashboard.delete(
             "/api/v1/management-credentials/" + issued["credential"]["id"]
         )
@@ -340,12 +428,13 @@ async def main():
             {
                 "sdk": "mcp 2.3.0",
                 "transport": "Streamable HTTP",
-                "stdio_read": "passed",
+                "stdio_publication_deployment_resolution_clear": "passed",
                 "database": "PostgreSQL",
                 "tools": names,
                 "read_create_language_branch_preview": "passed",
                 "batch": ["conflict", "saved"],
                 "layout_discovery_and_environment_preview": "passed",
+                "layout_publication_and_deployment": "passed",
                 "postgres_concurrent_saves": concurrency,
                 "immutable_version": "unchanged",
                 "secret_redaction": "passed",

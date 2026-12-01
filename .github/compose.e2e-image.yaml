@@ -1,0 +1,12 @@
+# Use the image verified in the current CI run for each application service.
+x-image: &image
+  image: ${VOXRIVA_TEST_APP_IMAGE:?Set the verified application test image}
+
+services:
+  api: *image
+  migrate: *image
+  secrets-init: *image
+  relay: *image
+  email-worker: *image
+  push-worker: *image
+  collector: *image

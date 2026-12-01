@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 660" role="img" aria-labelledby="title desc">
   <title id="title">Voxriva runtime services and dependencies</title>
-  <desc id="desc">HTTP callers reach the API through loopback or production Caddy HTTPS. API, optional MCP, migration, relay and workers share PostgreSQL. API commits notifications and outbox. Relay reads the outbox and publishes notification IDs to Redis. Email and push workers consume separate Redis queues and use PostgreSQL for pinned data, claims and outcomes. Workers call external SMTP or SES and FCM. Local Mailpit is a demo-only SMTP destination.</desc>
+  <desc id="desc">HTTP callers reach the API through loopback or production Caddy HTTPS. Optional MCP calls the API for template authoring. API, migration, relay and workers share PostgreSQL. API commits notifications and outbox. Relay reads the outbox and publishes notification IDs to Redis. Email and push workers consume separate Redis queues and use PostgreSQL for pinned data, claims and outcomes. Workers call external SMTP or SES and FCM. Local Mailpit is a demo-only SMTP destination.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#66758e"/></marker>
     <marker id="demoArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#b37d24"/></marker>
@@ -19,7 +19,7 @@
   <path class="line" d="M325 190H445"/><text class="edge" x="336" y="179">atomic accept</text>
   <rect class="own" x="875" y="25" width="270" height="75" rx="9" stroke-dasharray="6 4"/>
   <text class="label" x="895" y="56">MCP (optional)</text><text class="small" x="895" y="80">Scoped template authoring only</text>
-  <path class="line" d="M875 63H585V145"/>
+  <path class="line" d="M875 63H390V155H325"/><text class="edge" x="555" y="52">Authoring API</text>
   <rect class="own" x="875" y="145" width="270" height="70" rx="9"/>
   <text class="label" x="895" y="174">migrate (one-shot)</text><text class="small" x="895" y="198">Alembic before application rollout</text>
   <path class="line" d="M875 180H730"/>

@@ -1,8 +1,8 @@
-import { Alert, Button, Form, Input, InputNumber, Modal, Select, Typography } from "antd";
+import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Typography } from "antd";
 import { useState } from "react";
 import { Editor } from "../../shared/ui/adminForms";
 import type { Project } from "./projectContext";
-import { canEdit } from "./projectContext";
+import { canEdit, canManage } from "./projectContext";
 
 export interface Named { id: string; name: string }
 export interface KeyEnvironment extends Named { project: Named }
@@ -10,12 +10,14 @@ export type KeyPurpose = "delivery" | "management";
 export interface KeyForm {
   purpose: KeyPurpose; name: string; environment_id: string; expires_in_days: number;
   project_ids: string[]; access: "read" | "write"; management_expires_in_days: number;
+  publish?: boolean; deploy?: boolean; manage?: boolean; globalScope?: boolean;
 }
 export const scopeLabel = (scope: KeyEnvironment) => `${scope.project.name} / ${scope.name}`;
 export const keyPath = (scope: KeyEnvironment) => `/projects/${scope.project.id}/environments/${scope.id}/keys`;
 
-export function CreateKeyDialog({ environments, projects, currentScope, projectId, close, submit }: {
+export function CreateKeyDialog({ environments, projects, currentScope, projectId, installationAdmin, close, submit }: {
   environments: KeyEnvironment[]; projects: Project[]; currentScope?: KeyEnvironment; projectId?: string;
+  installationAdmin: boolean;
   close: () => void; submit: (values: KeyForm) => Promise<void>;
 }) {
   return <Editor<KeyForm> title="Create API key" description="Choose what this key can do. Its secret is shown once after creation." submitLabel="Create key" close={close}
@@ -27,19 +29,29 @@ export function CreateKeyDialog({ environments, projects, currentScope, projectI
     <Form.Item noStyle shouldUpdate>{form => {
       const management = form.getFieldValue("purpose") === "management";
       const write = form.getFieldValue("access") === "write";
+      const publish = form.getFieldValue("publish") === true;
+      const deploy = form.getFieldValue("deploy") === true;
+      const manage = form.getFieldValue("manage") === true;
+      const globalScope = installationAdmin && form.getFieldValue("globalScope") === true;
       const selected: string[] = form.getFieldValue("project_ids") ?? [];
-      const eligible = projects.filter(p => !write || canEdit(p));
-      const canWriteSelected = selected.every(id => projects.some(p => p.id === id && canEdit(p)));
+      const eligible = projects.filter(p => (!(write || publish) || canEdit(p)) && (!(deploy || manage) || canManage(p)));
+      const canSelect = (role: (project: Project) => boolean) =>
+        (globalScope || projects.some(role)) && selected.every(id => projects.some(p => p.id === id && role(p)));
+      const canWriteSelected = canSelect(canEdit);
       return <>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, max: management ? 80 : 100 }]}><Input autoFocus maxLength={management ? 80 : 100} placeholder="Enter a name" /></Form.Item>
         {management ? <>
-          <Alert type="info" showIcon message="Template authoring only" description="This key belongs to your account. It cannot send notifications, publish or deploy. Your current project roles still apply." />
-          <Form.Item name="access" label="Template permissions" extra={!projects.some(canEdit) ? "Your project roles allow read-only credentials." : !canWriteSelected ? "Remove read-only projects before selecting read/write permissions." : undefined} rules={[{ required: true }]}><Select options={[
-            { value: "read", label: "Read-only templates" }, { value: "write", label: "Read and write templates", disabled: !projects.some(canEdit) || !canWriteSelected },
+          <Alert type="info" showIcon message="Template management" description="Current account roles apply to every tool. Issuing this key grants no delivery access." />
+          <Form.Item name="access" label="Template permissions" extra={!canWriteSelected ? "Read/write requires editor access in each selected project." : undefined} rules={[{ required: true }]}><Select options={[
+            { value: "read", label: "Read-only templates" }, { value: "write", label: "Read and write templates", disabled: !canWriteSelected },
           ]} /></Form.Item>
-          <Form.Item name="project_ids" label="Allowed projects" rules={[{ required: true, type: "array", min: 1, max: 100, message: "Select 1–100 allowed projects" },
+          {installationAdmin && <Form.Item name="globalScope" valuePropName="checked"><Checkbox>Allow unconnected templates and explicit global defaults</Checkbox></Form.Item>}
+          <Form.Item name="publish" valuePropName="checked"><Checkbox disabled={!publish && !canWriteSelected}>Publish immutable versions</Checkbox></Form.Item>
+          <Form.Item name="deploy" valuePropName="checked"><Checkbox disabled={!deploy && !canSelect(canManage)}>Manage deployments and fallback</Checkbox></Form.Item>
+          <Form.Item name="manage" valuePropName="checked"><Checkbox disabled={!manage && !canSelect(canManage)}>Change project connections and delete unpublished items</Checkbox></Form.Item>
+          <Form.Item name="project_ids" label="Allowed projects" rules={[{ required: !globalScope, type: "array", min: globalScope ? 0 : 1, max: 100, message: globalScope ? "Select up to 100 allowed projects" : "Select 1–100 allowed projects" },
             { validator: async (_, ids: string[] = []) => { if (ids.some(id => !eligible.some(p => p.id === id))) throw new Error("Select projects where you have the chosen permissions"); } }]}>
-            <Select mode="multiple" showSearch optionFilterProp="label" placeholder="Choose explicit projects" options={projects.map(p => ({ value: p.id, label: p.name, disabled: write && !canEdit(p) }))} />
+            <Select mode="multiple" showSearch optionFilterProp="label" placeholder="Choose explicit projects" options={projects.map(p => ({ value: p.id, label: p.name, disabled: !eligible.includes(p) }))} />
           </Form.Item>
           <Button type="link" disabled={!eligible.length || eligible.length > 100} onClick={() => form.setFieldsValue({ project_ids: eligible.map(p => p.id) })}>Select all currently available projects</Button>
           <p className="muted-text">This selects the current projects only. Future projects are not included. Shared-template editing requires permission in every connected project.</p>

@@ -16,8 +16,12 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     issue = commands.add_parser("issue")
     issue.add_argument("--name", required=True)
-    issue.add_argument("--project", action="append", required=True)
+    issue.add_argument("--project", action="append", default=[])
     issue.add_argument("--write", action="store_true")
+    issue.add_argument("--publish", action="store_true")
+    issue.add_argument("--deploy", action="store_true")
+    issue.add_argument("--manage", action="store_true")
+    issue.add_argument("--global", dest="global_scope", action="store_true")
     issue.add_argument("--days", type=int, default=30)
     issue.add_argument(
         "--output",
@@ -28,6 +32,10 @@ def main() -> None:
     revoke = commands.add_parser("revoke")
     revoke.add_argument("id")
     args = parser.parse_args()
+    if args.command == "issue" and not args.project and not args.global_scope:
+        parser.error(
+            "Select at least one --project or use --global for installation scope"
+        )
     url = urlsplit(args.url)
     if url.scheme != "https" and not (
         url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
@@ -63,6 +71,18 @@ def main() -> None:
             try:
                 root = "/api/v1/management-credentials"
                 if args.command == "issue":
+                    scopes = ["templates:read"]
+                    scopes.extend(
+                        f"templates:{scope}"
+                        for scope, selected in (
+                            ("write", args.write),
+                            ("publish", args.publish),
+                            ("deploy", args.deploy),
+                            ("manage", args.manage),
+                            ("global", args.global_scope),
+                        )
+                        if selected
+                    )
                     # Reserve a private output before creating a server credential.
                     descriptor = os.open(
                         args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
@@ -73,9 +93,7 @@ def main() -> None:
                             json={
                                 "name": args.name,
                                 "project_ids": args.project,
-                                "scopes": ["templates:read", "templates:write"]
-                                if args.write
-                                else ["templates:read"],
+                                "scopes": scopes,
                                 "expires_in_days": args.days,
                             },
                         )

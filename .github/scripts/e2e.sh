@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
-suite=${1:?Supply chromium, cloud, crash, sdk, mcp or mcp-keys}
+suite=${1:?Supply chromium, chromium-1, chromium-2, cloud, crash, sdk, mcp or mcp-keys}
 : "${CI_ARTIFACT_DIR:?Use an isolated CI artifact directory}"
 mkdir -p "$CI_ARTIFACT_DIR/$suite"
 export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$CI_ARTIFACT_DIR/$suite/raw.xml"
@@ -17,9 +17,11 @@ run_mcp() (
     fi
     project="voxriva-mcp-smoke-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
     override=$(mktemp)
-    python3 - "$image" > "$override" <<'PY'
+    python3 - "${CI_MCP_API_IMAGE:-$image}" "$image" > "$override" <<'PY'
 import json, sys
-print(json.dumps({"services": {role: {"image": sys.argv[1]} for role in ("migrate", "api", "mcp")}}))
+print(json.dumps({"services": {
+    "migrate": {"image": sys.argv[1]}, "api": {"image": sys.argv[1]}, "mcp": {"image": sys.argv[2]},
+}}))
 PY
     compose=(docker compose -p "$project" -f compose.mcp.smoke.yaml -f "$override")
     # shellcheck disable=SC2317,SC2329 # Invoked by the EXIT trap in this subshell.
@@ -29,7 +31,7 @@ PY
     }
     trap cleanup_mcp EXIT
     "${compose[@]}" up -d --wait --wait-timeout 180 api mcp
-    "${compose[@]}" exec -T mcp python - < scripts/mcp-smoke.py
+    bash scripts/run-mcp-smoke-client.sh "${compose[@]}"
 )
 
 run_mcp_keys() (
@@ -40,13 +42,15 @@ run_mcp_keys() (
     export VOXRIVA_TEST_PASSWORD='Synthetic MCP browser password'
     export VOXRIVA_MCP_KEYS_PORT=${VOXRIVA_MCP_KEYS_PORT:-18183}
     export VOXRIVA_TEST_URL="http://127.0.0.1:$VOXRIVA_MCP_KEYS_PORT"
-    export VOXRIVA_MCP_KEYS_IMAGE="voxriva-mcp:ci-keys"
+    export VOXRIVA_MCP_KEYS_IMAGE="${CI_MCP_IMAGE:-voxriva-mcp:ci-keys}"
     compose=(docker compose -p "$VOXRIVA_TEST_PROJECT" -f compose.mcp-keys-test.yaml)
     # shellcheck disable=SC2317,SC2329 # Invoked by the EXIT trap in this subshell.
     cleanup_keys() { "${compose[@]}" down --volumes --remove-orphans >/dev/null; }
     trap cleanup_keys EXIT
     npm --prefix frontend run build
-    docker build --platform linux/amd64 -f Dockerfile.mcp -t "$VOXRIVA_MCP_KEYS_IMAGE" .
+    if [[ -z ${CI_MCP_IMAGE:-} ]]; then
+        docker build --platform linux/amd64 -f Dockerfile.mcp -t "$VOXRIVA_MCP_KEYS_IMAGE" .
+    fi
     "${compose[@]}" up -d --wait --wait-timeout 180 api
     "${compose[@]}" exec -T api python - <<'PY'
 import asyncio, os
@@ -61,6 +65,7 @@ PY
 run_suite() {
     case "$suite" in
         chromium) bash scripts/test-compose.sh "${browser_args[@]}" ;;
+        chromium-1|chromium-2) bash scripts/test-compose.sh --shard "${suite#chromium-}/2" "${browser_args[@]}" ;;
         cloud) bash scripts/test-cloud-compose.sh "${browser_args[@]}" ;;
         crash) bash scripts/test-worker-crash-compose.sh "${browser_args[@]}" ;;
         sdk) bash scripts/test-sdk-compose.sh "${browser_args[@]}" ;;

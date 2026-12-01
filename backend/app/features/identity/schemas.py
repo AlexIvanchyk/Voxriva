@@ -46,6 +46,7 @@ class Principal:
     account: Account
     token: str
     project_ids: frozenset[UUID] | None = None
+    allow_global_template_authoring: bool = False
 
 
 class MFAChallengeView(BaseModel):

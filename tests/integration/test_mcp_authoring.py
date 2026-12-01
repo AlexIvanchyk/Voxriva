@@ -2,14 +2,13 @@
 
 import asyncio
 import json
-import socket
 from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
+import httpx
 import httpx2
 import pytest
-import uvicorn
 from fastapi.testclient import TestClient
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -19,10 +18,11 @@ from backend.app.features.identity.models import Account, AuditEvent
 from backend.app.features.identity.schemas import Principal
 from backend.app.features.management.authoring_service import Authoring
 from backend.app.features.management.models import ManagementCredential
-from backend.app.features.management.schemas import ChangeSet
+from backend.app.features.management.schemas import AUTHORING_PATH, ChangeSet
 from backend.app.features.management.service import issue
 from backend.app.features.notifications.models import Notification, NotificationOutbox
 from backend.app.features.projects.models import Membership
+from backend.app.features.templates.images import synthetic_image
 from backend.app.features.templates.rendering import DraftContent
 from backend.app.features.templates.schemas import PreviewInput, TemplateInput
 from backend.app.features.templates.versions_schemas import LanguageInput
@@ -30,7 +30,7 @@ from backend.app.infrastructure.context import ApplicationContext
 from backend.app.infrastructure.database import utcnow
 from backend.app.infrastructure.errors import ApplicationError
 from backend.app.infrastructure.settings import Settings
-from backend.mcp_server import create_server, http_app
+from backend.mcp_server import AuthoringAPI, create_server, http_app
 from tests.support.administration import PASSWORD, ROOT, application, create, sign_in
 from tests.support.lifecycle import draft, publish
 
@@ -52,6 +52,7 @@ def runtime():
 @pytest.fixture
 def authoring_setup(store):
     with TestClient(application(store)) as client:
+        client.app.state.session_factory = store[1]
         sign_in(client)
         project = create(client, "/projects", name="Fictional Observatory")
         other = create(client, "/projects", name="Fictional Garden")
@@ -73,15 +74,19 @@ def authoring_setup(store):
             project_ids=[other["id"]],
         )
 
-        def credential(write=True, projects=None):
+        def credential(write=True, projects=None, scopes=None):
             return create(
                 client,
                 "/management-credentials",
                 name="Synthetic MCP",
-                project_ids=projects or [project["id"]],
-                scopes=["templates:read", "templates:write"]
-                if write
-                else ["templates:read"],
+                project_ids=projects if projects is not None else [project["id"]],
+                scopes=scopes
+                if scopes is not None
+                else (
+                    ["templates:read", "templates:write"]
+                    if write
+                    else ["templates:read"]
+                ),
             )
 
         issued, readonly = credential(), credential(False)
@@ -111,6 +116,330 @@ def changes_for(template, revision=1, subject="Updated {{ name }}"):
             ]
         }
     )
+
+
+def test_authoring_management_roles_and_both_promotion_endpoints(authoring_setup, store):
+    s = authoring_setup
+    client = s["client"]
+    a, b = [s[key]["id"] for key in ("project", "other")]
+    stage, outside = [
+        create(client, f"/projects/{project}/environments", name=name)["id"]
+        for project, name in ((a, "staging"), (b, "production"))
+    ]
+    shared = create(
+        client,
+        "/templates",
+        name="Shared campaign",
+        key="shared-campaign",
+        channel="email",
+        project_ids=[a, b],
+        draft=draft().model_dump(),
+    )
+    deployment_admin = "mcp-rollout@example.test"
+    editor = "mcp-publisher@example.test"
+    for email, grants in (
+        (deployment_admin, [(a, "project_admin"), (b, "viewer")]),
+        (editor, [(a, "template_editor"), (b, "template_editor")]),
+    ):
+        create(
+            client,
+            "/members",
+            email=email,
+            display_name=email,
+            password=PASSWORD,
+            projects=[
+                {"project_id": project, "role": role} for project, role in grants
+            ],
+        )
+
+    def operation(token, name, **args):
+        response = client.post(
+            f"{AUTHORING_PATH}/{name}",
+            json=args,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return response.status_code, response.json().get("result")
+
+    def issue_with(session, projects, *scopes):
+        return create(
+            session,
+            "/management-credentials",
+            name="Limited key",
+            project_ids=projects,
+            scopes=["templates:read", *scopes],
+        )["token"]
+
+    with TestClient(application(store)) as session:
+        sign_in(session, editor)
+        for scope in ("templates:deploy", "templates:manage", "templates:global"):
+            assert (
+                session.post(
+                    f"{ROOT}/management-credentials",
+                    json={
+                        "name": "Denied",
+                        "project_ids": [a],
+                        "scopes": ["templates:read", scope],
+                    },
+                ).status_code
+                == 403
+            )
+        publisher = issue_with(session, [a, b], "templates:publish")
+        incomplete = issue_with(session, [a], "templates:publish")
+        sign_in(session, deployment_admin)
+        deployer = issue_with(session, [a], "templates:deploy")
+
+    identity = {"template_id": shared["id"], "confirm": True}
+    publish_payload = {"branch_id": shared["branch_id"], "expected_revision": 1}
+    assert (
+        operation(s["issued"]["token"], "publish", **identity, payload=publish_payload)[
+            0
+        ]
+        == 403
+    )
+    assert operation(deployer, "publish", **identity, payload=publish_payload)[0] == 403
+    assert (
+        operation(incomplete, "publish", **identity, payload=publish_payload)[0] == 404
+    )
+    status, published = operation(
+        publisher, "publish", **identity, payload=publish_payload
+    )
+    assert status == 200 and published["draft_revision"] == 1
+    scope_a = {"scope": "environment", "project_id": a, "environment_id": stage}
+    scope_b = {"scope": "environment", "project_id": b, "environment_id": outside}
+    untouched = {"expected_generation": 0, "expected_effective_version_id": None}
+    payload = {**scope_a, **untouched, "version_id": published["id"]}
+    assert (
+        operation(s["issued"]["token"], "deploy", **identity, payload=payload)[0] == 403
+    )
+    assert operation(publisher, "deploy", **identity, payload=payload)[0] == 403
+    assert (
+        operation(
+            deployer,
+            "deploy",
+            **identity,
+            payload={**payload, "environment_id": outside},
+        )[0]
+        == 404
+    )
+    assert operation(deployer, "deploy", **identity, payload=payload)[0] == 200
+    assert (
+        operation(
+            deployer,
+            "set_fallback",
+            **identity,
+            payload={"locale": "en", "expected_locale": "en"},
+        )[0]
+        == 403
+    )
+    for source, target in ((scope_a, scope_b), (scope_b, scope_a)):
+        assert (
+            operation(
+                deployer,
+                "promote",
+                **identity,
+                payload={
+                    "source": source,
+                    "target": {**target, **untouched},
+                    "expected_source_generation": 1,
+                },
+            )[0]
+            == 404
+        )
+    _, matrix = operation(deployer, "list_deployments", template_id=shared["id"])
+    assert {row["project_id"] for row in matrix["rows"]} == {a}
+    assert all(row["editable"] for row in matrix["rows"])
+    assert operation(deployer, "list_environments", project_id=b)[0] == 404
+    _, projects = operation(deployer, "list_projects")
+    assert [project["id"] for project in projects] == [a]
+    assert (
+        operation(
+            s["issued"]["token"],
+            "bind_projects",
+            **identity,
+            payload={"project_ids": [a]},
+        )[0]
+        == 403
+    )
+    with TestClient(application(store)) as session:
+        account = sign_in(session, deployment_admin).json()["account"]
+    assert (
+        client.patch(
+            f"{ROOT}/projects/{a}/members/{account['id']}",
+            json={"role": "viewer"},
+        ).status_code
+        == 200
+    )
+    assert (
+        operation(
+            deployer,
+            "clear_deployment",
+            **identity,
+            payload={
+                **scope_a,
+                "expected_generation": 1,
+                "expected_effective_version_id": published["id"],
+            },
+        )[0]
+        == 403
+    )
+
+
+def test_opt_in_global_library_and_reviewed_incomplete_drafts(authoring_setup):
+    s = authoring_setup
+    client = s["client"]
+    global_key = s["credential"](
+        projects=[],
+        scopes=[
+            "templates:read",
+            "templates:write",
+            "templates:publish",
+            "templates:deploy",
+            "templates:manage",
+            "templates:global",
+        ],
+    )["token"]
+    legacy = s["issued"]["token"]
+
+    def call(token, action, status=200, **args):
+        response = client.post(
+            f"{AUTHORING_PATH}/{action}",
+            json=args,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == status, response.text
+        return response.json()
+
+    layout_payload = {
+        "name": "Global layout",
+        "key": "mcp-global",
+        "channel": "email",
+        "is_layout": True,
+        "draft": {"html": "<header>Header</header><!-- voxriva:body -->"},
+    }
+    call(legacy, "create_template", 403, payload=layout_payload)
+    layout = call(global_key, "create_template", payload=layout_payload)["result"]
+    call(legacy, "get_template", 404, template_id=layout["id"])
+    assert call(global_key, "list_templates", is_layout=True)["result"]["total"] == 1
+    call(
+        global_key,
+        "bind_projects",
+        403,
+        template_id=layout["id"],
+        confirm=True,
+        payload={
+            "project_ids": [s["project"]["id"]],
+        },
+    )
+    version = call(
+        global_key,
+        "publish",
+        template_id=layout["id"],
+        confirm=True,
+        payload={
+            "branch_id": layout["branch_id"],
+            "expected_revision": 1,
+        },
+    )["result"]
+    call(
+        global_key,
+        "deploy",
+        template_id=layout["id"],
+        confirm=True,
+        payload={
+            "scope": "global",
+            "expected_generation": 0,
+            "expected_effective_version_id": None,
+            "version_id": version["id"],
+        },
+    )
+    assert (
+        call(global_key, "list_deployments", template_id=layout["id"])["result"][
+            "rows"
+        ][0]["scope"]
+        == "global"
+    )
+
+    scoped = s["credential"](
+        scopes=["templates:read", "templates:write", "templates:manage"]
+    )["token"]
+    a = s["project"]["id"]
+    new_layout = call(
+        scoped,
+        "create_template",
+        payload={
+            **layout_payload,
+            "key": "scoped-layout",
+            "project_ids": [a],
+        },
+    )["result"]
+    template = s["template"]
+    letter = {"template_id": template["id"]}
+    options = call(scoped, "layout_options", **letter)["result"]
+    assert [choice["id"] for choice in options["layouts"]] == [new_layout["id"]]
+    assert {row["project_id"] for row in options["targets"]} == {a}
+    renamed = call(
+        scoped,
+        "rename_variable",
+        **letter,
+        payload={
+            "draft": template["draft"],
+            "old_name": "name",
+            "new_name": "visitor",
+        },
+    )["result"]
+    assert "visitor" in renamed["draft"]["subject"]
+    raster = synthetic_image().model_dump()
+    assert call(scoped, "validate_image", **letter, payload=raster)["result"]["valid"]
+    call(
+        scoped,
+        "validate_image",
+        422,
+        **letter,
+        payload={**raster, "media_type": "image/jpeg"},
+    )
+    unfinished = changes_for(template, subject="{{ missing }}").model_dump(mode="json")
+    plan = call(scoped, "plan_changes", changes=unfinished)
+    assert not plan["ok"] and plan["items"][0]["preview"]["errors"]
+    unfinished["items"][0]["allow_invalid_preview"] = True
+    reviewed = call(scoped, "plan_changes", changes=unfinished)
+    assert reviewed["ok"] and reviewed["plan_hash"] != plan["plan_hash"]
+    call(
+        scoped,
+        "apply_changes",
+        422,
+        changes=unfinished,
+        confirmed_plan_hash=plan["plan_hash"],
+        confirm=True,
+    )
+    applied = call(
+        scoped,
+        "apply_changes",
+        changes=unfinished,
+        confirmed_plan_hash=reviewed["plan_hash"],
+        confirm=True,
+    )
+    assert (
+        applied["items"][0]["draft_revision"] == 2
+        and applied["items"][0]["preview"]["errors"]
+    )
+    call(scoped, "add_language", **letter, payload={"locale": "uk"})
+    call(
+        scoped,
+        "set_primary_language",
+        **letter,
+        confirm=True,
+        payload={"locale": "uk", "expected_locale": "en"},
+    )
+    call(
+        scoped,
+        "set_primary_language",
+        409,
+        **letter,
+        confirm=True,
+        payload={"locale": "uk", "expected_locale": "en"},
+    )
+    call(scoped, "delete_template", template_id=new_layout["id"], confirm=True)
+    call(scoped, "get_template", 404, template_id=new_layout["id"])
 
 
 def test_credentials_require_dashboard_csrf_and_never_list_hash_or_token(
@@ -487,32 +816,31 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
 ):
     s = authoring_setup
     s["version"] = publish(s["client"], s["template"])
+    managed = s["credential"](
+        scopes=[
+            "templates:read",
+            "templates:write",
+            "templates:publish",
+            "templates:deploy",
+            "templates:manage",
+        ]
+    )
+    project_id = s["project"]["id"]
+    stage, production = [
+        create(s["client"], f"/projects/{project_id}/environments", name=name)["id"]
+        for name in ("staging", "production")
+    ]
+    api = s["client"].app
 
-    async def scenario():
-        # A real TCP server and the official MCP client's real Streamable HTTP
-        # transport, not an in-memory Client(server) bypass of authorization.
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        url = f"http://127.0.0.1:{port}/mcp"
-        server = uvicorn.Server(
-            uvicorn.Config(
-                http_app(
-                    create_server(Authoring(s["factory"], runtime())), s["factory"], url
-                ),
-                log_level="error",
-                lifespan="on",
-            )
-        )
-        task = asyncio.create_task(server.serve(sockets=[sock]))
-        try:
-            async with asyncio.timeout(10):
-                while not server.started:
-                    if task.done():
-                        await task
-                    await asyncio.sleep(0.01)
+    async def scenario(upstream: httpx.AsyncClient):
+        url = "http://mcp.test/mcp"
+        authoring = AuthoringAPI(upstream)
+        mcp_app = http_app(create_server(authoring.call), authoring, url)
+        transport = httpx2.ASGITransport(app=mcp_app)
+        async with mcp_app.router.lifespan_context(mcp_app):
             async with httpx2.AsyncClient(
-                headers={"Authorization": "Bearer " + s["issued"]["token"]}
+                headers={"Authorization": "Bearer " + managed["token"]},
+                transport=transport,
             ) as http:
                 async with Client(
                     streamable_http_client(url, http_client=http)
@@ -526,7 +854,17 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
                         "plan_changes",
                         "apply_changes",
                     } <= names
-                    assert not names & {"publish", "send", "deploy", "replay"}
+                    assert {
+                        "publish",
+                        "deploy",
+                        "promote",
+                        "rollback",
+                        "clear_deployment",
+                    } <= names
+                    assert not names & {"send", "replay"}
+                    annotations = {tool.name: tool.annotations for tool in tools.tools}
+                    assert annotations["rename_variable"].read_only_hint
+                    assert annotations["clear_deployment"].destructive_hint
 
                     async def call(name, **args):
                         response = await client.call_tool(name, args)
@@ -599,6 +937,207 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
                         confirm=True,
                     )
                     assert repeated["items"][0]["state"] == "conflict"
+                    identifier = template["id"]
+                    publish_payload = {
+                        "branch_id": template["branch_id"],
+                        "expected_revision": 2,
+                    }
+                    assert (
+                        await call(
+                            "publish", template_id=identifier, payload=publish_payload
+                        )
+                    )["status"] == 422
+                    assert (
+                        await call(
+                            "publish",
+                            template_id=identifier,
+                            payload={**publish_payload, "expected_revision": 1},
+                            confirm=True,
+                        )
+                    )["status"] == 409
+                    first = (
+                        await call(
+                            "publish",
+                            template_id=identifier,
+                            payload=publish_payload,
+                            confirm=True,
+                        )
+                    )["result"]
+                    assert (
+                        await call(
+                            "publish",
+                            template_id=identifier,
+                            payload=publish_payload,
+                            confirm=True,
+                        )
+                    )["status"] == 409
+                    translation = (
+                        await call(
+                            "publish",
+                            template_id=identifier,
+                            confirm=True,
+                            payload={
+                                "branch_id": language["result"]["id"],
+                                "expected_revision": 1,
+                            },
+                        )
+                    )["result"]
+                    assert translation["locale"] == "uk"
+                    further = changes_for(
+                        template, revision=2, subject="Second {{ name }}"
+                    ).model_dump(mode="json")
+                    next_plan = await call("plan_changes", changes=further)
+                    assert (
+                        await call(
+                            "apply_changes",
+                            changes=further,
+                            confirmed_plan_hash=next_plan["plan_hash"],
+                            confirm=True,
+                        )
+                    )["ok"]
+                    second = (
+                        await call(
+                            "publish",
+                            template_id=identifier,
+                            confirm=True,
+                            payload={
+                                **publish_payload,
+                                "expected_revision": 3,
+                            },
+                        )
+                    )["result"]
+                    immutable = (
+                        await call(
+                            "get_version",
+                            template_id=identifier,
+                            version_id=first["id"],
+                        )
+                    )["result"]
+                    assert immutable["content"]["subject"] == "Updated {{ name }}"
+
+                    async def rollout(name, payload):
+                        return await call(
+                            name, template_id=identifier, payload=payload, confirm=True
+                        )
+
+                    source = {
+                        "scope": "environment",
+                        "project_id": project_id,
+                        "environment_id": stage,
+                    }
+                    target = {
+                        **source,
+                        "environment_id": production,
+                        "expected_generation": 0,
+                        "expected_effective_version_id": None,
+                    }
+                    staged = {
+                        **target,
+                        "environment_id": stage,
+                        "version_id": first["id"],
+                    }
+                    assert (await rollout("deploy", staged))["result"][
+                        "generation"
+                    ] == 1
+                    assert (
+                        await rollout("deploy", {**staged, "version_id": second["id"]})
+                    )["status"] == 409
+                    promotion = {
+                        "source": source,
+                        "target": target,
+                        "expected_source_generation": 1,
+                    }
+                    assert (
+                        await call("promote", template_id=identifier, payload=promotion)
+                    )["status"] == 422
+                    assert (
+                        await rollout(
+                            "promote", {**promotion, "expected_source_generation": 2}
+                        )
+                    )["status"] == 409
+                    assert (await rollout("promote", promotion))["result"][
+                        "version_id"
+                    ] == first["id"]
+                    deployed = {
+                        **target,
+                        "expected_generation": 1,
+                        "expected_effective_version_id": first["id"],
+                    }
+                    assert (
+                        await rollout(
+                            "rollback", {**deployed, "version_id": second["id"]}
+                        )
+                    )["status"] == 422
+                    assert (
+                        await rollout(
+                            "deploy",
+                            {
+                                **deployed,
+                                "expected_effective_version_id": None,
+                                "version_id": second["id"],
+                            },
+                        )
+                    )["status"] == 409
+                    assert (
+                        await rollout(
+                            "deploy", {**deployed, "version_id": second["id"]}
+                        )
+                    )["ok"]
+                    assert (
+                        await rollout(
+                            "rollback",
+                            {
+                                **deployed,
+                                "expected_generation": 2,
+                                "expected_effective_version_id": second["id"],
+                                "version_id": first["id"],
+                            },
+                        )
+                    )["ok"]
+                    resolved = await call(
+                        "resolve_deployment",
+                        template_id=identifier,
+                        project_id=project_id,
+                        environment_id=production,
+                        locale="uk",
+                    )
+                    assert (
+                        resolved["result"]["fallback_used"]
+                        and resolved["result"]["version"]["id"] == first["id"]
+                    )
+                    fallback = {"locale": "uk", "expected_locale": "en"}
+                    assert (await rollout("set_fallback", fallback))["status"] == 409
+                    assert (
+                        await rollout(
+                            "set_fallback",
+                            {**fallback, "acknowledge_active_change": True},
+                        )
+                    )["ok"]
+                    assert (
+                        await rollout(
+                            "clear_deployment", {**deployed, "expected_generation": 3}
+                        )
+                    )["ok"]
+                    matrix = (await call("list_deployments", template_id=identifier))[
+                        "result"
+                    ]
+                    row = next(
+                        row
+                        for row in matrix["rows"]
+                        if row["environment_id"] == production
+                    )
+                    assert row["generation"] == 4 and row["version"] is None
+                    assert [event["action"] for event in row["history"]] == [
+                        "clear",
+                        "rollback",
+                        "deploy",
+                        "promote",
+                    ]
+                    assert (
+                        await call(
+                            "delete_template", template_id=identifier, confirm=True
+                        )
+                    )["status"] == 409
                     invalid = await client.call_tool(
                         "create_template",
                         {
@@ -621,7 +1160,7 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
                             }
                         )
                     )
-            async with httpx2.AsyncClient() as raw:
+            async with httpx2.AsyncClient(transport=transport) as raw:
                 assert (await raw.post(url, json={})).status_code == 401
                 headers = {
                     "Authorization": "Bearer " + s["issued"]["token"],
@@ -637,18 +1176,142 @@ def test_real_sdk_streamable_http_discovery_authoring_preview_and_batch(
                 assert (
                     await raw.post(url, headers=headers, json={})
                 ).status_code == 421
-        finally:
-            server.should_exit = True
-            await task
-            sock.close()
 
-    asyncio.run(scenario())
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="http://api", transport=httpx.ASGITransport(app=api)
+        ) as upstream:
+            reads = f"{AUTHORING_PATH}/list_templates"
+            assert (await upstream.post(reads, json={})).status_code == 401
+            readonly = {"Authorization": f"Bearer {s['readonly']['token']}"}
+            response = await upstream.post(
+                reads, headers=readonly, json={"project_id": s["other"]["id"]}
+            )
+            assert response.status_code == 403
+            response = await upstream.post(
+                f"{AUTHORING_PATH}/create_template",
+                headers=readonly,
+                json={
+                    "payload": {
+                        "name": "Denied",
+                        "key": "denied",
+                        "channel": "email",
+                        "project_ids": [s["project"]["id"]],
+                    },
+                },
+            )
+            assert response.status_code == 403
+            assert (
+                await upstream.post(
+                    f"{AUTHORING_PATH}/publish",
+                    headers=readonly,
+                    json={
+                        "template_id": s["template"]["id"],
+                        "payload": {
+                            "branch_id": s["template"]["branch_id"],
+                            "expected_revision": 1,
+                        },
+                        "confirm": True,
+                    },
+                )
+            ).status_code == 403
+            await scenario(upstream)
+            assert (
+                s["client"]
+                .delete(
+                    f"{ROOT}/management-credentials/{s['readonly']['credential']['id']}"
+                )
+                .status_code
+                == 204
+            )
+            assert (
+                await upstream.get(f"{AUTHORING_PATH}/credential", headers=readonly)
+            ).status_code == 401
+            assert (
+                await upstream.post(reads, headers=readonly, json={})
+            ).status_code == 401
+
+    asyncio.run(run())
+
+
+def test_authoring_authenticates_before_reading_and_bounds_streaming_body(
+    authoring_setup, monkeypatch
+):
+    s = authoring_setup
+    dashboard = s["client"]
+    api = dashboard.app
+    path = f"{AUTHORING_PATH}/list_templates"
+    monkeypatch.setattr(
+        "backend.app.features.management.authoring_router.MAX_AUTHORING_BODY_BYTES", 16
+    )
+    consumed = []
+
+    async def stream(*chunks):
+        for chunk in chunks:
+            consumed.append(chunk)
+            yield chunk
+
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="http://api", transport=httpx.ASGITransport(app=api)
+        ) as client:
+            for token in (None, "vxm_" + "A" * 43):
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                response = await client.post(
+                    path, headers=headers, content=stream(b"{")
+                )
+                assert response.status_code == 401
+                assert response.headers["WWW-Authenticate"] == "Bearer"
+                assert consumed == []
+
+            headers = {"Authorization": f"Bearer {s['issued']['token']}"}
+            response = await client.post(
+                path, headers=headers, content=stream(b"{", b"}" + b" " * 14)
+            )
+            assert response.status_code == 200 and response.json()["ok"]
+
+            consumed.clear()
+            response = await client.post(
+                path,
+                headers=headers,
+                content=stream(b"{" * 8, b" " * 9, b"unread"),
+            )
+            assert response.status_code == 413 and response.json()["ok"] is False
+            assert consumed == [b"{" * 8, b" " * 9]
+
+            for invalid in (b'{"secret":', b"[]"):
+                response = await client.post(path, headers=headers, content=invalid)
+                assert response.status_code == 422 and response.json()["ok"] is False
+                assert "secret" not in response.text
+
+            async def revoke_during_upload():
+                yield b"{"
+                revoked = dashboard.delete(
+                    f"{ROOT}/management-credentials/{s['issued']['credential']['id']}"
+                )
+                assert revoked.status_code == 204
+                yield b"}"
+
+            response = await client.post(
+                path, headers=headers, content=revoke_during_upload()
+            )
+            assert response.status_code == 401
+            assert response.headers["WWW-Authenticate"] == "Bearer"
+
+            consumed.clear()
+            response = await client.post(path, headers=headers, content=stream(b"{"))
+            assert response.status_code == 401
+            assert consumed == []
+
+    asyncio.run(run())
 
 
 def test_mcp_image_draft_plan_apply_preview_and_schema_are_supported(authoring_setup):
     from backend.app.features.templates.images import image_schema
     from tests.support.images import image_value
+
     s = authoring_setup
+
     async def scenario():
         service = Authoring(s["factory"], runtime())
         token = s["issued"]["token"]
@@ -657,18 +1320,50 @@ def test_mcp_image_draft_plan_apply_preview_and_schema_are_supported(authoring_s
         content["html"] = '<img src="voxriva-image:logo"><img src="{{ banner }}">'
         content["variable_schema"]["properties"]["banner"] = image_schema()
         content["preview_context"]["banner"] = image_value("blue")
-        changes = ChangeSet.model_validate({"items": [{"template_id": s["template"]["id"], "branch_id": s["template"]["branch_id"], "expected_revision": 1, "draft": content}]})
+        changes = ChangeSet.model_validate(
+            {
+                "items": [
+                    {
+                        "template_id": s["template"]["id"],
+                        "branch_id": s["template"]["branch_id"],
+                        "expected_revision": 1,
+                        "draft": content,
+                    }
+                ]
+            }
+        )
         planned = await service.call(token, "plan_changes", changes=changes)
         assert planned["ok"]
-        applied = await service.call(token, "apply_changes", changes=changes, confirmed_plan_hash=planned["plan_hash"], confirm=True)
+        applied = await service.call(
+            token,
+            "apply_changes",
+            changes=changes,
+            confirmed_plan_hash=planned["plan_hash"],
+            confirm=True,
+        )
         assert applied["items"][0]["state"] == "saved"
-        preview = await service.call(token, "preview", template_id=UUID(s["template"]["id"]), version_id=None, payload=PreviewInput())
+        preview = await service.call(
+            token,
+            "preview",
+            template_id=UUID(s["template"]["id"]),
+            version_id=None,
+            payload=PreviewInput(),
+        )
         assert preview["ok"] and not preview["result"]["errors"]
         assert len(preview["result"]["rendered"]["images"]) == 2
-        blocked = await service.call(s["readonly"]["token"], "apply_changes", changes=changes, confirmed_plan_hash=planned["plan_hash"], confirm=True)
+        blocked = await service.call(
+            s["readonly"]["token"],
+            "apply_changes",
+            changes=changes,
+            confirmed_plan_hash=planned["plan_hash"],
+            confirm=True,
+        )
         assert not blocked["items"][0]["ok"]
         invalid = content.copy()
-        invalid["images"] = {"logo": {"media_type": "image/png", "content_base64": "AAAA"}}
+        invalid["images"] = {
+            "logo": {"media_type": "image/png", "content_base64": "AAAA"}
+        }
         with pytest.raises(ValueError):
             DraftContent.model_validate(invalid)
+
     asyncio.run(scenario())

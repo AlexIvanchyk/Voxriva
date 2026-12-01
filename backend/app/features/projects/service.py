@@ -45,6 +45,8 @@ KEY_FORMAT = re.compile("vxk_[a-zA-Z0-9_-]{43}")
 async def project_access(
     db: AsyncSession, principal: Principal, project_id: UUID, write: bool = False
 ) -> tuple[Project, str]:
+    if principal.project_ids is not None and project_id not in principal.project_ids:
+        raise ApplicationError(404, "Project not found")
     item = await db.get(Project, project_id)
     if item is not None:
         if principal.account.platform_admin:
@@ -72,6 +74,8 @@ async def scoped_environment(
 
 async def list_projects(principal: Principal, db: AsyncSession) -> list[ProjectView]:
     query = select(Project).order_by(Project.name, Project.id)
+    if principal.project_ids is not None:
+        query = query.where(Project.id.in_(principal.project_ids))
     if principal.account.platform_admin:
         return [
             ProjectView(id=item.id, name=item.name, role="platform_admin")

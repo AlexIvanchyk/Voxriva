@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: "./e2e",
   // The full suite deliberately restarts shared services. Matrix projects use
   // only an isolated UI smoke and remain serial against their own test stack.
+  // Keep the CI Chromium shards at file boundaries.
+  fullyParallel: false,
   workers: 1,
   timeout: 120_000,
   use: {

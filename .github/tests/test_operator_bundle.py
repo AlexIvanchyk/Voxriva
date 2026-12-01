@@ -1,4 +1,6 @@
+import hashlib
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -9,6 +11,19 @@ SPEC.loader.exec_module(bundle)
 
 
 class OperatorBundleTests(unittest.TestCase):
+    def test_production_environment_uses_distribution_images_and_is_checksummed(self):
+        files = bundle.contents(ROOT, "7.8.9", "a" * 40, "example/app", "example/mcp")
+        distribution = json.loads(files["distribution.json"])
+        name = "deploy/production.env.example"
+        settings = files[name].decode().splitlines()
+        for key, kind in (("VOXRIVA_IMAGE", "application"), ("VOXRIVA_MCP_IMAGE", "mcp")):
+            self.assertEqual(
+                [line for line in settings if line.startswith(f"{key}=")],
+                [f"{key}={distribution[f'{kind}_image']}"],
+            )
+        checksum = hashlib.sha256(files[name]).hexdigest()
+        self.assertIn(f"{checksum}  {name}\n".encode(), files["SHA256SUMS"])
+
     def test_bundle_has_no_build_or_application_source_and_records_revision(self):
         files = bundle.contents(ROOT, "0.1.1", "a" * 40)
         self.assertFalse(any(name.startswith(("backend/", "frontend/", ".git/")) for name in files))

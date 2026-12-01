@@ -153,12 +153,13 @@ async def lookup(
     template_id: UUID,
     write: bool = False,
     manage: bool = False,
+    lock: bool = False,
 ) -> Template:
     item = (
         await db.scalar(
             select(Template).where(Template.id == template_id).with_for_update()
         )
-        if write or manage
+        if write or manage or lock
         else await db.get(Template, template_id)
     )
     if item is None:
@@ -345,18 +346,7 @@ async def save_draft(
 ) -> TemplateView:
     item = await lookup(db, principal, template_id, write=True)
     branch = await get_branch(db, template_id, payload.branch_id)
-    validate_kind(item.channel, item.is_layout, payload.draft)
-    if payload.draft.layout:
-        projects = list(
-            await db.scalars(
-                select(TemplateProject.project_id).where(
-                    TemplateProject.template_id == item.id
-                )
-            )
-        )
-        await check_layout_reference(
-            db, principal, payload.draft, projects, branch.locale
-        )
+    await validate_draft(db, principal, item, payload.draft, branch.locale)
     changed = await db.scalar(
         update(TemplateBranch)
         .where(
@@ -379,6 +369,25 @@ async def save_draft(
     await commit(db)
     await db.refresh(branch)
     return await view(db, principal, item, branch.id)
+
+
+async def validate_draft(
+    db: AsyncSession,
+    principal: Principal,
+    item: Template,
+    draft: DraftContent,
+    locale: str,
+) -> None:
+    validate_kind(item.channel, item.is_layout, draft)
+    if draft.layout:
+        projects = list(
+            await db.scalars(
+                select(TemplateProject.project_id).where(
+                    TemplateProject.template_id == item.id
+                )
+            )
+        )
+        await check_layout_reference(db, principal, draft, projects, locale)
 
 
 async def delete_template(
@@ -559,19 +568,27 @@ async def layout_options(
     if letter.is_layout or letter.channel != "email":
         raise ApplicationError(422, "Select an email template")
     projects = [project.id for project in letter.projects]
+    if principal.project_ids is not None:
+        projects = [project for project in projects if project in principal.project_ids]
     query = (
         select(Template)
         .where(Template.is_layout.is_(True))
         .order_by(Template.name, Template.id)
     )
-    if projects or not principal.account.platform_admin:
-        query = query.where(
-            Template.id.in_(
-                select(TemplateProject.template_id).where(
-                    TemplateProject.project_id.in_(projects)
+    if (
+        projects
+        or not principal.account.platform_admin
+        or principal.project_ids is not None
+    ):
+        bindings = select(TemplateProject.template_id)
+        if not projects and principal.allow_global_template_authoring:
+            query = query.where(Template.id.not_in(bindings))
+        else:
+            query = query.where(
+                Template.id.in_(
+                    bindings.where(TemplateProject.project_id.in_(projects))
                 )
             )
-        )
     layouts = []
     for layout in await db.scalars(query):
         versions = (
@@ -605,6 +622,8 @@ async def layout_options(
         )
     targets = []
     for project in letter.projects:
+        if project.id not in projects:
+            continue
         envs: list[Environment | None] = list(
             await db.scalars(
                 select(Environment)

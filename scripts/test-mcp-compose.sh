@@ -8,4 +8,4 @@ cleanup() { "${compose[@]}" down --volumes --remove-orphans >/dev/null; }
 trap cleanup EXIT
 docker build -f Dockerfile.mcp -t voxriva-mcp:authoring-check .
 "${compose[@]}" up -d --wait api mcp
-"${compose[@]}" exec -T mcp python - < scripts/mcp-smoke.py
+bash scripts/run-mcp-smoke-client.sh "${compose[@]}"

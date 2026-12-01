@@ -20,6 +20,15 @@ type KeyRow = (DeliveryKey & { purpose: "delivery"; environment: KeyEnvironment 
 type Issued = { secret: string; purpose: "delivery"; scope: KeyEnvironment } | { secret: string; purpose: "management"; credential: ManagementKey };
 const statusOptions = ["All statuses", "Active", "Expired", "Revoked"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+function managementPermissions(scopes: string[]) {
+  return [
+    scopes.includes("templates:write") ? "Read / write templates" : "Read-only templates",
+    scopes.includes("templates:publish") && "Publish",
+    scopes.includes("templates:deploy") && "Deploy",
+    scopes.includes("templates:manage") && "Manage library",
+    scopes.includes("templates:global") && "Global scope",
+  ].filter(Boolean).join(" · ");
+}
 function keyStatus(key: KeyBase) {
   return key.revoked_at ? "Revoked" : key.expires_at && Date.parse(key.expires_at) <= Date.now() ? "Expired" : "Active";
 }
@@ -60,12 +69,12 @@ export function ApiKeysPage({ session }: { session: Session }) {
     (status === "All statuses" || keyStatus(key) === status) &&
     `${key.name} ${key.purpose === "delivery" ? `${key.prefix} ${scopeLabel(key.environment)} Delivery` : `Template MCP ${key.project_ids.map(projectName).join(" ")} ${key.scopes.join(" ")}`}`.toLowerCase().includes(searchTerm));
   const loading = delivery.isPending || management.isPending || workspace.pending;
-  const canCreate = !workspace.pending && !workspace.error && (projects.length > 0 || environments.length > 0);
+  const canCreate = !workspace.pending && !workspace.error && (session.account.platform_admin || projects.length > 0 || environments.length > 0);
   const columns: TableColumnsType<KeyRow> = [
     { title: "Name", key: "name", width: 220, render: (_, key) => <div className="keys-identity"><span className="keys-row-icon" aria-hidden="true"><KeyOutlined /></span><div><strong>{key.name}</strong><code title={key.purpose === "management" ? key.id : undefined}>{key.purpose === "delivery" ? key.prefix : key.id.slice(0, 8)}…</code></div></div> },
     { title: "Purpose", key: "purpose", width: 135, render: (_, key) => key.purpose === "delivery" ? "Delivery" : "Template / MCP" },
     { title: "Scope", key: "scope", width: 250, render: (_, key) => key.purpose === "delivery" ? <div className="keys-scope"><strong>{key.environment.name}</strong><span>{key.environment.project.name}</span></div> : <div className="keys-scope"><strong>{key.project_ids.map(projectName).join(", ")}</strong><span>Your account · {key.project_ids.length} project(s)</span></div> },
-    { title: "Permissions", key: "permissions", width: 160, render: (_, key) => key.purpose === "delivery" ? "Environment delivery" : key.scopes.includes("templates:write") ? "Read / write templates" : "Read-only templates" },
+    { title: "Permissions", key: "permissions", width: 160, render: (_, key) => key.purpose === "delivery" ? "Environment delivery" : managementPermissions(key.scopes) },
     { title: "Status", key: "status", width: 100, render: (_, key) => { const value = keyStatus(key); return <span className={`key-state key-state-${value.toLowerCase()}`}><span aria-hidden="true" />{value}</span>; } },
     { title: "Expires", key: "expires", width: 115, render: (_, key) => key.expires_at ? <time dateTime={key.expires_at}>{dateFormat.format(new Date(key.expires_at))}</time> : <span className="keys-muted">Never</span> },
     { title: "Integration", key: "integration", width: 110, render: (_, key) => <Button disabled={keyStatus(key) !== "Active"} onClick={() => key.purpose === "delivery" ? setIntegration(key.environment) : setMcpConnection(true)}>{key.purpose === "delivery" ? "Examples" : "Connect"}</Button> },
@@ -97,9 +106,15 @@ export function ApiKeysPage({ session }: { session: Session }) {
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={delivery.isError || management.isError ? "Some keys could not be loaded. Retry the failed request above." : searchTerm || purpose || scopeId || status !== "All statuses" ? "No matching keys" : "No API keys yet"}>{!projects.length && <Link to="/projects">Open projects</Link>}</Empty> }} />
       {!environments.length && (session.account.platform_admin || projects.some(canManage)) && <p className="muted-text">Delivery keys need an environment. <Link to="/environments">Open environments</Link>. Template / MCP keys use explicit projects.</p>}
     </section>}
-    {create && <CreateKeyDialog environments={environments} projects={projects} currentScope={currentScope} projectId={projectId} close={() => setCreate(false)} submit={async (values: KeyForm) => {
+    {create && <CreateKeyDialog environments={environments} projects={projects} currentScope={currentScope} projectId={projectId} installationAdmin={session.account.platform_admin} close={() => setCreate(false)} submit={async (values: KeyForm) => {
       if (values.purpose === "management") {
-        const result = await authenticatedRequest<{ credential: ManagementKey; token: string }>(session, "/management-credentials", "POST", { name: values.name, project_ids: values.project_ids, scopes: values.access === "write" ? ["templates:read", "templates:write"] : ["templates:read"], expires_in_days: values.management_expires_in_days });
+        const scopes = ["templates:read"];
+        if (values.access === "write") scopes.push("templates:write");
+        if (values.publish) scopes.push("templates:publish");
+        if (values.deploy) scopes.push("templates:deploy");
+        if (values.manage) scopes.push("templates:manage");
+        if (values.globalScope) scopes.push("templates:global");
+        const result = await authenticatedRequest<{ credential: ManagementKey; token: string }>(session, "/management-credentials", "POST", { name: values.name, project_ids: values.project_ids ?? [], scopes, expires_in_days: values.management_expires_in_days });
         setIssued({ purpose: "management", secret: result.token, credential: result.credential });
         const next = new URLSearchParams(params); next.delete("environment"); setParams(next);
         void management.refetch();

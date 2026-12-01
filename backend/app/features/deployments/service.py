@@ -355,16 +355,23 @@ async def matrix(
 ) -> DeploymentMatrix:
     item = await lookup(db, principal, template_id)
     visible = await view(db, principal, item)
-    targets: list[tuple[ScopeInput, str, str | None, str | None, bool]] = [
-        (
-            ScopeInput(scope="global", locale=locale),
-            "Explicit global default",
-            None,
-            None,
-            principal.account.platform_admin,
+    targets: list[tuple[ScopeInput, str, str | None, str | None, bool]] = []
+    if principal.project_ids is None or principal.allow_global_template_authoring:
+        targets.append(
+            (
+                ScopeInput(scope="global", locale=locale),
+                "Explicit global default",
+                None,
+                None,
+                principal.account.platform_admin,
+            )
         )
-    ]
     for project in visible.projects:
+        if (
+            principal.project_ids is not None
+            and project.id not in principal.project_ids
+        ):
+            continue
         _, role = await project_access(db, principal, project.id)
         editable = role in {"platform_admin", "project_admin"}
         targets.append(

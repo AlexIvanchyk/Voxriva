@@ -52,7 +52,15 @@ async def preview_scope(
             principal.account.platform_admin
             and project_id is None
             and environment_id is None
-            and principal.project_ids is None
+            and (
+                principal.project_ids is None
+                or principal.allow_global_template_authoring
+            )
+            and not await db.scalar(
+                select(TemplateProject.project_id)
+                .where(TemplateProject.template_id == template_id)
+                .limit(1)
+            )
         ):
             return ScopeInput(scope="global", locale=locale)
         raise ApplicationError(404, "Preview project is unavailable")

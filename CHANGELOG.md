@@ -6,6 +6,22 @@ are recorded here. Releases remain prereleases; see
 
 ## Unreleased
 
+## 0.3.0 — prerelease
+
+- Route MCP template authoring through the Voxriva API, which owns database
+  access, rendering and audit records. Upgrade the application, MCP image and
+  Compose overlay together.
+- Create templates, add languages and fork branches from MCP. Read saved drafts
+  and immutable versions, review diffs and previews, then save approved draft
+  replacements with revision checks.
+- Confirm publication, deployment, promotion and rollback through MCP with separate
+  credential scopes and live role checks. Installation administrators can opt in
+  to the global template library.
+- Create separate Delivery and Template / MCP credentials in the dashboard and
+  open connection instructions for the chosen credential type.
+- Bundle matching application and MCP images with the operator Compose files.
+  See [release notes](docs/releases/0.3.0.md) for deployment details.
+
 ## 0.2.0 — prerelease
 
 - Create multiple reusable email layouts with independent publications and deployments.

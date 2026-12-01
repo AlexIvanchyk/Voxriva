@@ -51,7 +51,7 @@ def authoring(monkeypatch):
         settings=None, preview_limits={}, preview_slots=asyncio.Semaphore(1)
     )
     return (
-        create_server(management.Authoring(session, runtime), "test"),
+        create_server(management.Authoring(session, runtime).call, "test"),
         db,
         author,
         access,
@@ -117,7 +117,8 @@ def test_mcp_discovers_and_creates_layouts_under_existing_access_checks(
             "plan_changes",
             "apply_changes",
         } <= tools.keys()
-        assert not {"publish", "deploy", "send"} & tools.keys()
+        assert {"publish", "deploy"} <= tools.keys()
+        assert "send" not in tools
 
         found = await call(
             server, "list_templates", is_layout=True, project_id=project_id, limit=1
@@ -233,6 +234,9 @@ def test_mcp_plans_active_layout_then_saves_pin_for_dashboard_publication(
             letter if identifier == template_id else layout
         )
     )
+    access.side_effect = lambda db, author, identifier, **kwargs: (
+        letter if identifier == template_id else layout
+    )
     for module in (templates, versions):
         monkeypatch.setattr(module, "lookup", lookup)
         monkeypatch.setattr(module, "get_branch", get_branch)
@@ -243,6 +247,7 @@ def test_mcp_plans_active_layout_then_saves_pin_for_dashboard_publication(
             side_effect=lambda *args: SimpleNamespace(
                 draft=DraftContent.model_validate(branch.draft),
                 draft_revision=branch.draft_revision,
+                locale=branch.locale,
             )
         ),
     )
@@ -318,7 +323,7 @@ def test_mcp_plans_active_layout_then_saves_pin_for_dashboard_publication(
             confirm=True,
         )
         assert applied["items"][0]["state"] == "saved"
-        access.assert_awaited_with(db, author, template_id, write=True)
+        access.assert_any_await(db, author, template_id, write=True)
         assert effective.await_count == 1
 
         published = await versions.publish(

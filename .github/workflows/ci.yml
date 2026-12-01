@@ -3,15 +3,20 @@ name: CI
 on:
   pull_request:
   push:
-    branches: ['**']
+    branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      full_runtime:
+        description: Run release checks even when the caller uses a pull request event
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -33,13 +38,15 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && !inputs.full_runtime && 2 || 1 }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Detect documentation-only changes; missing history requires full checks
+      - name: Detect documentation-only changes when PR history is available
         id: scope
         working-directory: .
+        env:
+          CI_FORCE_RUNTIME: ${{ inputs.full_runtime || github.event_name != 'pull_request' }}
         run: python .github/scripts/changed_paths.py
 
   docs:
@@ -82,7 +89,7 @@ jobs:
         run: bash .github/scripts/lint-workflows.sh
 
   backend:
-    needs: changes
+    needs: [changes, workflow-policy]
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -138,7 +145,7 @@ jobs:
           retention-days: 14
 
   frontend-security:
-    needs: changes
+    needs: [changes, workflow-policy]
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -169,12 +176,16 @@ jobs:
       - name: Compose schema validation
         run: |
           make test-config
+          VOXRIVA_TEST_APP_IMAGE=voxriva:ci docker compose -f compose.yaml -f .github/compose.e2e-image.yaml config --quiet
           VOXRIVA_IMAGE=voxriva:ci VOXRIVA_HOST=localhost docker compose -f compose.production.yaml config --quiet
+          VOXRIVA_IMAGE=voxriva:ci VOXRIVA_MCP_IMAGE=voxriva-mcp:ci \
+            VOXRIVA_HOST=localhost VOXRIVA_MCP_PUBLIC_URL=https://localhost/mcp \
+            docker compose -f compose.production.yaml -f compose.mcp.production.yaml config --quiet
           docker compose -f compose.mcp.smoke.yaml config --quiet
           docker compose -f compose.mcp-keys-test.yaml config --quiet
 
   trivy:
-    needs: changes
+    needs: [changes, workflow-policy]
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -192,21 +203,50 @@ jobs:
             --file-patterns 'pip:requirements-(runtime|mcp|docs)\.lock$' \
             --include-dev-deps --severity HIGH,CRITICAL --exit-code 1 /source
 
+  e2e-images:
+    needs: [changes, workflow-policy]
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [application, mcp]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and export the test image for this exact checkout
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: bash .github/scripts/test-image.sh build "$IMAGE" "$RUNNER_TEMP/test-image"
+      - name: Upload the compressed test image for jobs in this run
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          # A failed-job retry can use its successful builder's artifact.
+          name: ci-image-${{ matrix.image }}-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-image/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
   e2e:
-    needs: [workflow-policy, backend, frontend-security]
+    needs: [changes, workflow-policy, e2e-images]
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
-        suite: [chromium, cloud, crash, sdk, mcp, mcp-keys]
+        suite: [chromium-1, chromium-2, cloud, crash, sdk, mcp, mcp-keys]
     env:
       # Runners and Docker daemons are job-local; scripts also use unique project
       # names. Each suite is serial because it can restart its own workers.
       VOXRIVA_TEST_PORT: '18080'
       VOXRIVA_TEST_MAILPIT_PORT: '18025'
       VOXRIVA_MCP_KEYS_PORT: '18183'
+      TEST_IMAGE_ROLE: ${{ (matrix.suite == 'mcp' || matrix.suite == 'mcp-keys') && 'mcp' || 'application' }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -222,11 +262,14 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Prepare the SDK helper and pinned Chromium
-        if: matrix.suite != 'mcp'
+      - name: Prepare the SDK helper
+        if: startsWith(matrix.suite, 'chromium-') || matrix.suite == 'sdk'
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install setuptools==80.9.0 ./sdk/python
+      - name: Install browser dependencies and pinned Chromium
+        if: matrix.suite != 'mcp'
+        run: |
           npm --prefix frontend ci --no-audit --no-fund
           cd frontend
           npx --no-install playwright install --with-deps chromium
@@ -234,10 +277,24 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: printf 'CI_ARTIFACT_DIR=%s/e2e-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SUITE" >> "$GITHUB_ENV"
+      - name: Download this run's test image archive
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ci-image-${{ env.TEST_IMAGE_ROLE }}-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-image
+      - name: Verify the archive and load its exact test image
+        run: bash .github/scripts/test-image.sh load "$TEST_IMAGE_ROLE" "$RUNNER_TEMP/test-image"
       - name: Run the saved isolated scenario
         env:
           SUITE: ${{ matrix.suite }}
-        run: bash .github/scripts/e2e.sh "$SUITE"
+        run: |
+          SECONDS=0
+          report_duration() {
+            printf -- '- %s E2E scenario including Compose setup and teardown — %ss\n' \
+              "$SUITE" "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+          }
+          trap report_duration EXIT
+          bash .github/scripts/e2e.sh "$SUITE"
       - name: Retain sanitized outcome only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -249,7 +306,7 @@ jobs:
 
   ci-ready:
     if: always()
-    needs: [changes, docs, workflow-policy, backend, frontend-security, trivy, e2e]
+    needs: [changes, docs, workflow-policy, backend, frontend-security, trivy, e2e-images, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -259,6 +316,7 @@ jobs:
           BACKEND_RESULT: ${{ needs.backend.result }}
           FRONTEND_RESULT: ${{ needs.frontend-security.result }}
           TRIVY_RESULT: ${{ needs.trivy.result }}
+          E2E_IMAGES_RESULT: ${{ needs.e2e-images.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
@@ -271,12 +329,16 @@ jobs:
             test "$BACKEND_RESULT" = success
             test "$FRONTEND_RESULT" = success
             test "$TRIVY_RESULT" = success
+            test "$E2E_IMAGES_RESULT" = success
             test "$E2E_RESULT" = success
+            printf 'Full CI passed for %s, including seven E2E jobs.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           else
             test "$RUNTIME_REQUIRED" = false
             test "$BACKEND_RESULT" = skipped
             test "$FRONTEND_RESULT" = skipped
             test "$TRIVY_RESULT" = skipped
+            test "$E2E_IMAGES_RESULT" = skipped
             test "$E2E_RESULT" = skipped
+            printf 'Documentation and workflow policy passed for %s. Runtime jobs were skipped.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
         working-directory: .

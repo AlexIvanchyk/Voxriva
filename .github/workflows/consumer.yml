@@ -78,21 +78,33 @@ jobs:
           test ! -e Dockerfile && test ! -d backend && test ! -d .git
           sha256sum --check SHA256SUMS
           python scripts/example.py --name published
-      - name: Start the published MCP image against the same isolated database
+      - name: Start the published MCP image with its release configuration
         run: |
+          mcp_env=(-e VOXRIVA_MCP_API_URL=http://api:8000)
+          # The workflow also accepts releases published before the HTTP authoring API.
+          if ! grep -q VOXRIVA_MCP_API_URL "$OPERATOR/compose.mcp.yaml"; then
+            mcp_env=(-e VOXRIVA_DATABASE_URL=postgresql+asyncpg://voxriva:voxriva@postgres:5432/voxriva)
+          fi
           docker run --detach --rm --name voxriva-public-mcp \
             --network voxriva-example-published_default --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges:true \
-            -e VOXRIVA_DATABASE_URL=postgresql+asyncpg://voxriva:voxriva@postgres:5432/voxriva \
+            "${mcp_env[@]}" \
             -e VOXRIVA_MCP_PUBLIC_URL=http://127.0.0.1:8001/mcp \
             "ghcr.io/alexivanchyk/voxriva-mcp:$RELEASE_VERSION"
-          for _attempt in {1..30}; do
+          for attempt in {1..30}; do
             if docker exec voxriva-public-mcp python -c "import http.client; c=http.client.HTTPConnection('127.0.0.1',8001,timeout=2); c.request('GET','/mcp'); assert c.getresponse().status == 401"; then
-              exit 0
+              break
             fi
+            [[ "$attempt" != 30 ]] || exit 1
             sleep 2
           done
-          exit 1
+      - name: Read example templates over authenticated MCP with the public image pair
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/consumer_mcp_smoke.py" \
+            --output "$RUNNER_TEMP/consumer_mcp_smoke.py"
+          docker exec -i voxriva-public-mcp python -c "$(cat "$RUNNER_TEMP/consumer_mcp_smoke.py")" \
+            < "$OPERATOR/output/example/published/state.json" > "$EVIDENCE/mcp-http.json"
       - name: Install the published SDK from PyPI and send sync and async emails
         run: |
           python -m venv "$RUNNER_TEMP/published-sdk"

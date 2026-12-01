@@ -13,6 +13,9 @@ from starlette.types import Scope
 from backend.app.features.deployments.inventory_router import router as deployments
 from backend.app.features.deployments.router import router as lifecycle
 from backend.app.features.identity.router import auth
+from backend.app.features.management.authoring_router import (
+    router as template_authoring,
+)
 from backend.app.features.management.router import router as management_credentials
 from backend.app.features.notifications.operations_router import router as operations
 from backend.app.features.notifications.router import router as notifications
@@ -102,6 +105,7 @@ def create_app(
     app.include_router(system_router(config))
     app.include_router(auth)
     app.include_router(management_credentials)
+    app.include_router(template_authoring)
     app.include_router(catalog)
     app.include_router(delivery)
     app.include_router(templates)
