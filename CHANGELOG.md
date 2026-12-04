@@ -6,6 +6,14 @@ are recorded here. Releases remain prereleases; see
 
 ## Unreleased
 
+## 0.4.0 — prerelease
+
+- Installation administrators can grant the same role to existing members in the dashboard. Operators can create an administrator with `voxriva-admin --email EMAIL`.
+- Repeated template previews can reuse an account-scoped result. Fresh renders spend less CPU on startup, schema checks, image decoding and literal fields.
+- Added Docker demo setup and troubleshooting guidance, and automated candidate packaging after main CI.
+
+See the [0.4.0 release notes](docs/releases/0.4.0.md).
+
 ## 0.3.0 — prerelease
 
 - Route MCP template authoring through the Voxriva API, which owns database

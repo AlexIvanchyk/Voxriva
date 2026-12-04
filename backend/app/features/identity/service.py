@@ -91,16 +91,33 @@ async def commit(
         raise ApplicationError(409, conflict) from None
 
 
-async def create_initial_admin(db: AsyncSession, payload: NewAccount) -> Account:
-    account = Account(
+async def _new_admin_account(payload: NewAccount) -> Account:
+    return Account(
         id=uuid4(),
         email=payload.email,
         password_hash=await hash_password(payload.password),
         platform_admin=True,
     )
+
+
+async def create_initial_admin(db: AsyncSession, payload: NewAccount) -> Account:
+    account = await _new_admin_account(payload)
     db.add_all([BootstrapLock(id=1), account])
     audit(db, account.id, "account.bootstrap", account.id)
     await commit(db, "The initial platform administrator has already been created")
+    return account
+
+
+async def create_operator_admin(db: AsyncSession, payload: NewAccount) -> Account:
+    if await db.get(BootstrapLock, 1) is None:
+        return await create_initial_admin(db, payload)
+    account = await _new_admin_account(payload)
+    db.add(account)
+    audit(db, account.id, "account.operator_create_admin", account.id)
+    await commit(
+        db,
+        "This email already exists. Grant access to the existing account in Members.",
+    )
     return account
 
 

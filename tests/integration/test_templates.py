@@ -236,6 +236,12 @@ def test_preview_rate_concurrency_and_input_bounds(store):
         app.state.preview_limits[UUID(account)] = deque([monotonic() - 61])
         assert client.post(endpoint, json={}).status_code == 200
         app.state.preview_slots = asyncio.Semaphore(0)
+        assert client.post(endpoint, json={}).status_code == 200
+        assert (
+            client.post(endpoint, json={"context": {"uncached": True}}).status_code
+            == 429
+        )
+        app.state.preview_limits[UUID(account)] = deque([monotonic()] * 60)
         assert client.post(endpoint, json={}).status_code == 429
         oversized = content().model_dump()
         oversized["scenarios"] = {str(i): {} for i in range(21)}

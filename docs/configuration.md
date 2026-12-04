@@ -28,6 +28,26 @@ The password is entered interactively. This creates the administrator, not a
 provider/template/deployment. Configure those through management APIs/dashboard
 or use the separate isolated example for a prepared integration fixture.
 
+### Create an installation administrator
+
+Run the following command in an interactive terminal in the API container.
+It creates a new account with installation-wide access and prompts privately
+for its password. Use a new email address. For an existing account, use
+**Members → Grant installation admin** in the dashboard.
+
+```sh
+voxriva-admin --email admin@example.org
+```
+
+With a Helm deployment, substitute the API namespace, pod and container names.
+
+```sh
+kubectl exec -it -n <namespace> <api-pod> -c <api-container> -- voxriva-admin --email admin@example.org
+```
+
+This command works for the first administrator and for additional accounts.
+The original bootstrap command remains available for first-time setup.
+
 ## Required resources and secrets
 
 | Setting | Purpose |

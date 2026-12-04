@@ -29,7 +29,7 @@ from .models import (
     ValidationResult,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "image_from_bytes",
     "Accepted", "ApiError", "AsyncClient", "Attempt", "AuthenticationError", "Channel", "Client", "ConflictError",

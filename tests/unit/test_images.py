@@ -17,6 +17,7 @@ from backend.app.features.templates.images import (
     ImageContent,
     bounded_images,
     image_schema,
+    reuse_validated_rasters,
 )
 from backend.app.features.templates.rendering import (
     DraftContent,
@@ -64,6 +65,28 @@ def test_raster_allowlist_actual_decode_mime_limits():
             ImageContent.model_validate(value)
     with pytest.raises(ValueError, match="Combined"):
         bounded_images([image_value()] * 20000)
+
+
+def test_repeated_raster_checks_reuse_only_identical_valid_content(monkeypatch):
+    from unittest.mock import Mock
+
+    from PIL import Image
+
+    value = image_value()
+    size = len(base64.b64decode(value["content_base64"]))
+    opened = Mock(wraps=Image.open)
+    monkeypatch.setattr(Image, "open", opened)
+    with reuse_validated_rasters():
+        assert bounded_images([value, value]) == 2 * size
+        assert opened.call_count == 2  # Header verification and full pixel decode.
+        with pytest.raises(ValidationError):
+            ImageContent.model_validate({**value, "media_type": "image/jpeg"})
+        with pytest.raises(ValidationError):
+            ImageContent.model_validate({**value, "content_base64": "bad!"})
+    opened.reset_mock()
+    with reuse_validated_rasters():
+        ImageContent.model_validate(value)
+        assert opened.call_count == 2
 
 
 def test_static_and_payload_images_are_escaped_deduplicated_and_defaults_override():

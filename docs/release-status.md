@@ -1,9 +1,9 @@
 # Release status and compatibility
 
-The application, frontend and Python SDK source are version **0.3.0**. See the
-[0.3.0 prerelease notes](releases/0.3.0.md) for changes and upgrade steps.
+The application, frontend and Python SDK source are version **0.4.0**. See the
+[0.4.0 prerelease notes](releases/0.4.0.md) for changes and upgrade steps.
 
-For the [local Docker demo](quickstart.md#start-locally), use the **0.3.0**
+For the [local Docker demo](quickstart.md#start-locally), use the **0.4.0**
 release bundle on Linux x86-64 or the native **0.1.1** application image on
 Apple Silicon. Both routes run the Northstar first-email example. The Apple
 Silicon route demonstrates the features available in 0.1.1.
@@ -12,11 +12,11 @@ Silicon route demonstrates the features available in 0.1.1.
 
 | Component | Distribution |
 | --- | --- |
-| Source | [0.3.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.3.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.3.0) |
-| Application | [`ghcr.io/alexivanchyk/voxriva:0.3.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64. The Apple Silicon demo uses the ARM64 variant of `ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch` with the 0.1.1 launcher. |
-| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.3.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 |
-| Operator download | [Voxriva-0.3.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0/Voxriva-0.3.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0/OPERATOR-SHA256SUMS) |
-| Python delivery SDK | The 0.3.0 application includes the matching 0.3.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
+| Source | [0.4.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.4.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.4.0) |
+| Application | [`ghcr.io/alexivanchyk/voxriva:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64. The Apple Silicon demo uses the ARM64 variant of `ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch` with the 0.1.1 launcher. |
+| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 |
+| Operator download | [Voxriva-0.4.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/Voxriva-0.4.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/OPERATOR-SHA256SUMS) |
+| Python delivery SDK | The 0.4.0 application includes the matching 0.4.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
 | Documentation | [Public documentation](https://alexivanchyk.github.io/Voxriva/) |
 
 Runtime installation needs no maintainer-hosted control plane, telemetry account

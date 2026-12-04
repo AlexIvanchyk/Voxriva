@@ -26,6 +26,7 @@ from backend.app.features.templates.models import (
 from backend.app.features.templates.rendering import DraftContent
 from backend.app.features.templates.versions_schemas import PublishInput
 from backend.app.infrastructure.errors import ApplicationError
+from backend.app.infrastructure.preview_cache import PreviewCache
 from backend.mcp_server import create_server
 
 
@@ -48,7 +49,10 @@ def authoring(monkeypatch):
     access = AsyncMock()
     monkeypatch.setattr(management, "template_access", access)
     runtime = SimpleNamespace(
-        settings=None, preview_limits={}, preview_slots=asyncio.Semaphore(1)
+        settings=None,
+        preview_cache=PreviewCache(),
+        preview_limits={},
+        preview_slots=asyncio.Semaphore(1),
     )
     return (
         create_server(management.Authoring(session, runtime).call, "test"),

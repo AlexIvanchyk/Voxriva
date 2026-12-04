@@ -44,7 +44,7 @@ Run `docker info` and `docker compose version` to check that Docker is running
 and Compose v2 is available. If Compose reported a failure, open the
 `compose.log` file in the demo's `output/example/local/` directory.
 On an M-series Mac, use the Apple Silicon instructions from the start. The
-0.3.0 AMD64 image can start under emulation and then fail when publishing the
+AMD64 image can start under emulation and then fail when publishing the
 sample template. [Choose the Docker demo for your platform](quickstart.md#start-locally).
 
 If you already tried another download and the launcher reports an existing

@@ -13,6 +13,7 @@ maximum HTTP-body number.
 | Rendered output | 200,000 UTF-8 bytes combined across rendered text fields; CID binary bytes have a separate budget |
 | Renderer execution | Child process, 3-second wall limit; Linux address-space limit 256 MiB and CPU limit 2 seconds |
 | Render concurrency | Two slots per API process, shared by preview/runtime render work; saturation can return 429 |
+| Preview result cache | Per API process, up to 128 successful results and 4 MiB of serialized results across accounts. Each hit counts toward the account's preview rate. |
 | Preview rate | 60 attempts per account per minute, process-local; quota response supplies Retry-After: 60 |
 | Synthetic generation | At most 100 list items and 10,000 string characters; validated candidate or an error, not a general schema solver |
 | Scenarios | At most 20 names, each 1–80 characters |

@@ -62,7 +62,7 @@ uses this exact fixture without a UI setup prerequisite.
 
 ## Inspect Northstar email layouts
 
-From the extracted 0.3.0 operator bundle (Linux x86-64) or a source checkout
+From the extracted 0.4.0 operator bundle (Linux x86-64) or a source checkout
 with layout support (0.2.0 or later), start a separate example:
 
 ```sh

@@ -2,7 +2,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 
-from backend.app.features.identity.dependencies import Database, PrincipalDependency
+from backend.app.features.identity.dependencies import (
+    Database,
+    PlatformAdmin,
+    PrincipalDependency,
+)
 from backend.app.features.projects import members_service as service
 from backend.app.features.projects.members_schemas import (
     DirectoryMember,
@@ -46,3 +50,10 @@ async def update_member(
     return await service.update_member(
         account_id=account_id, payload=payload, db=db, principal=principal
     )
+
+
+@router.put("/{account_id}/installation-admin", status_code=204)
+async def grant_installation_admin(
+    account_id: UUID, db: Database, principal: PlatformAdmin
+) -> None:
+    await service.grant_installation_admin(account_id, db, principal)

@@ -3,7 +3,7 @@
 import asyncio
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -301,3 +301,29 @@ async def update_member(
         audit(db, principal.account.id, "account.profile.update", account_id)
     await commit(db, "Member access changed concurrently. Reload before saving.")
     return {"status": "saved"}
+
+
+async def grant_installation_admin(
+    account_id: UUID, db: AsyncSession, principal: Principal
+) -> None:
+    has_membership = (
+        select(Membership.project_id)
+        .where(Membership.account_id == account_id)
+        .exists()
+    )
+    promoted = await db.scalar(
+        update(Account)
+        .where(
+            Account.id == account_id, Account.platform_admin.is_(False), has_membership
+        )
+        .values(platform_admin=True)
+        .returning(Account.id)
+    )
+    if promoted is None:
+        if await db.scalar(
+            select(Account.platform_admin).where(Account.id == account_id)
+        ):
+            return
+        raise ApplicationError(404, "Member not found")
+    audit(db, principal.account.id, "account.grant_platform_admin", account_id)
+    await commit(db)

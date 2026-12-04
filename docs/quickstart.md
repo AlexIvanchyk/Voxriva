@@ -11,19 +11,19 @@ Choose your platform and paste its block into a terminal from a directory where
 you want to keep the demo. Docker downloads the prebuilt images on the first
 run. The launcher creates the workspace, login and local mail provider for you.
 
-=== "Linux x86-64 · 0.3.0"
+=== "Linux x86-64 · 0.4.0"
 
-    The 0.3.0 release bundle contains the Compose files and launcher for the
+    The 0.4.0 release bundle contains the Compose files and launcher for the
     Linux AMD64 image. The block verifies the downloaded bundle before starting it.
 
     ```sh
     mkdir voxriva-demo && cd voxriva-demo &&
-      release=https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.3.0 &&
-      curl -fsSLO "$release/Voxriva-0.3.0-operator.tar.gz" &&
+      release=https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0 &&
+      curl -fsSLO "$release/Voxriva-0.4.0-operator.tar.gz" &&
       curl -fsSLO "$release/OPERATOR-SHA256SUMS" &&
       sha256sum --check OPERATOR-SHA256SUMS &&
-      tar -xzf Voxriva-0.3.0-operator.tar.gz &&
-      cd Voxriva-0.3.0 &&
+      tar -xzf Voxriva-0.4.0-operator.tar.gz &&
+      cd Voxriva-0.4.0 &&
       python3 scripts/example.py
     ```
 

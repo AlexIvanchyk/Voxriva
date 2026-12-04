@@ -39,6 +39,14 @@ are never exposed. Installation administrators have inherited installation-wide 
 which cannot be changed as a project membership. Account creation dates are displayed;
 imported records without historical timestamps use the migration date.
 
+To give an existing member installation-wide access, sign in as an installation
+administrator, open **Members**, choose **Grant installation admin** on the
+member's row, check the email and select **Grant access**. The member can now
+manage all projects and installation settings and grant this role to others.
+Refreshing an open dashboard shows the new controls. The grant is audited.
+The dashboard calls `PUT /api/v1/members/{account_id}/installation-admin` with the
+acting administrator's session and CSRF token.
+
 **Edit member** changes the display name and the full set of project grants you manage
 in one transaction, including removal of the final grant. Email and password are not
 editable here. Users can rename themselves but cannot modify their own permissions.
@@ -116,6 +124,10 @@ The library API is `/api/v1/templates`. Create/list there; get/delete `/{templat
 `draft` and `expected_revision`. `POST /{template_id}/preview` accepts an optional
 unsaved `draft`, `context`, or saved `scenario`; scenarios take precedence over context.
 Preview returns `rendered` or structured `errors` with path, code and message.
+Each API process keeps a small in-memory cache of successful previews. Requests from
+the same account with matching draft, context, resolved layout content and render
+options can reuse a result. Identical concurrent requests share one render. A different
+replica, a restart or cache eviction can require a fresh render.
 
 Contract version 1 uses JSON Schema Draft 2020-12 with known-format checking. References
 must be inlined. Nonimage draft JSON has a 100 KB UTF-8 limit, with a separate bounded image budget; schemas have a 20-level nesting limit, and rendered text/HTML has

@@ -1,9 +1,11 @@
 import asyncio
+import hashlib
 from collections import deque
 from time import monotonic
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
+from pydantic_core import to_json
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -516,22 +518,42 @@ async def run_preview(
             headers={"Retry-After": "60"},
         )
     attempts.append(now)
-    slots: asyncio.Semaphore = runtime.preview_slots
-    try:
-        await asyncio.wait_for(slots.acquire(), timeout=0.1)
-    except TimeoutError:
-        raise ApplicationError(429, "Preview is busy. Try again shortly.") from None
-    try:
-        return await render_message(
-            channel,
-            draft,
-            context,
-            wrappers=wrappers,
-            authoring=authoring,
-            generate_example=generate_example,
+    # Mapping order can affect Jinja iteration and the order of diagnostics.
+    cache_key = hashlib.sha256(
+        to_json(
+            [
+                principal.account.id,
+                channel,
+                draft.model_dump(),
+                context,
+                wrappers,
+                authoring,
+                generate_example,
+            ]
         )
-    finally:
-        slots.release()
+    ).digest()
+
+    async def render() -> tuple[bytes, bool]:
+        slots = runtime.preview_slots
+        try:
+            await asyncio.wait_for(slots.acquire(), timeout=0.1)
+        except TimeoutError:
+            raise ApplicationError(429, "Preview is busy. Try again shortly.") from None
+        try:
+            result = await render_message(
+                channel,
+                draft,
+                context,
+                wrappers=wrappers,
+                authoring=authoring,
+                generate_example=generate_example,
+            )
+        finally:
+            slots.release()
+        return to_json(result), not result.errors
+
+    output = await runtime.preview_cache.get_or_render(cache_key, render)
+    return RenderResult.model_validate_json(output)
 
 
 async def rename_variable(
