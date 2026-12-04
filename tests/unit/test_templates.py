@@ -79,3 +79,55 @@ def test_push_uses_the_same_context_contract():
         "body": "Ready",
         "data": {"account": "Synthetic Example"},
     }
+
+
+@pytest.mark.parametrize("options", [{"authoring": True}, {"generate_example": True}])
+@pytest.mark.parametrize(
+    "property_schema, message",
+    [
+        ({"type": "not-a-type"}, "not-a-type"),
+        ({"$ref": "#/$defs/name"}, "Schema references are unsupported"),
+    ],
+)
+def test_authoring_and_examples_enforce_both_schema_checks(
+    options, property_schema, message
+):
+    draft = content()
+    draft.variable_schema = {"type": "object", "properties": {"name": property_schema}}
+    result = asyncio.run(render_message("email", draft, {}, **options))
+    assert result.rendered is None
+    assert result.errors[0].code == "schema"
+    assert message in result.errors[0].message
+
+
+def test_literal_fields_match_jinja_newlines_and_skip_compilation(monkeypatch):
+    from jinja2 import Environment
+
+    from backend.app.features.templates.rendering import DraftContent, _render
+
+    draft = DraftContent(
+        subject="Hello\r\n\r\n",
+        html="<p>A & B</p>\r",
+        text="First\r\nSecond\rThird\n",
+    )
+
+    def unexpected_compile(*args, **kwargs):
+        pytest.fail("A literal field was sent to Jinja for compilation")
+
+    monkeypatch.setattr(Environment, "from_string", unexpected_compile)
+    result = _render("email", draft, {}, wrappers={"text": ["Intro\r\n", "End\n"]})
+    assert result.rendered == {
+        "subject": "Hello\n",
+        "html": "<p>A & B</p>",
+        "text": "Intro\nFirst\nSecond\nThird\nEnd\n",
+    }
+
+
+def test_literal_and_dynamic_fields_share_utf8_output_limit(monkeypatch):
+    from backend.app.features.templates import rendering
+
+    draft = rendering.DraftContent(subject="é", text='{{ "é" }}', html="!")
+    monkeypatch.setattr(rendering, "MAX_OUTPUT", 5)
+    assert rendering._render("email", draft, {}).rendered["html"] == "!"
+    monkeypatch.setattr(rendering, "MAX_OUTPUT", 4)
+    assert rendering._render("email", draft, {}).errors[0].code == "render"

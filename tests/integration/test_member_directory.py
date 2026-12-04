@@ -1,8 +1,18 @@
+import asyncio
+from uuid import UUID, uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.infrastructure.model_registry import Account, Membership
+from backend.app.features.identity.schemas import NewAccount
+from backend.app.features.identity.service import (
+    create_initial_admin,
+    create_operator_admin,
+)
+from backend.app.infrastructure.errors import ApplicationError
+from backend.app.infrastructure.model_registry import Account, AuditEvent, Membership
 from tests.support.administration import PASSWORD, ROOT, application, create, sign_in
 
 
@@ -373,3 +383,69 @@ def test_edit_member_preserves_hidden_project_access_and_guards_shared_names_and
             (a["id"], "operator"),
             (b["id"], "viewer"),
         }
+
+
+def test_installation_admin_grant_changes_existing_session_and_is_audited_once(store):
+    engine, _ = store
+    app = application(store)
+    with TestClient(app) as admin, TestClient(app) as recipient:
+        source_id = UUID(sign_in(admin).json()["account"]["id"])
+        project = create(admin, "/projects", name="First")
+        member = create(
+            admin,
+            "/members",
+            email="next@example.test",
+            password=PASSWORD,
+            projects=[grant(project, "project_admin")],
+        )
+        sign_in(recipient, member["email"])
+        route = f"{ROOT}/members/{member['account_id']}/installation-admin"
+        assert recipient.put(route).status_code == 403
+        assert admin.put(route, headers={"X-CSRF-Token": ""}).status_code == 403
+        assert (
+            admin.put(f"{ROOT}/members/{uuid4()}/installation-admin").status_code == 404
+        )
+        assert admin.put(route).status_code == 204
+        assert admin.put(route).status_code == 204
+        assert recipient.get(f"{ROOT}/auth/session").json()["account"]["platform_admin"]
+        create(recipient, "/projects", name="Installation-wide permission")
+        other = create(
+            admin,
+            "/members",
+            email="third@example.test",
+            password=PASSWORD,
+            projects=[grant(project)],
+        )
+        assert (
+            recipient.put(
+                f"{ROOT}/members/{other['account_id']}/installation-admin"
+            ).status_code
+            == 204
+        )
+    with Session(engine) as db:
+        event = db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "account.grant_platform_admin",
+                AuditEvent.target_id == UUID(member["account_id"]),
+            )
+        ).one()
+        assert event.actor_id == source_id
+
+
+def test_operator_can_create_another_admin_and_bootstrap_stays_single_use(store):
+    _, factory = store
+    account = NewAccount(email="console@example.test", password=PASSWORD)
+
+    async def create_accounts():
+        async with factory() as db:
+            assert (await create_operator_admin(db, account)).platform_admin
+            with pytest.raises(ApplicationError, match="already exists"):
+                await create_operator_admin(db, account)
+            with pytest.raises(ApplicationError, match="already been created"):
+                await create_initial_admin(
+                    db, NewAccount(email="fresh@example.test", password=PASSWORD)
+                )
+
+    asyncio.run(create_accounts())
+    with TestClient(application(store)) as client:
+        assert sign_in(client, account.email).json()["account"]["platform_admin"]

@@ -32,6 +32,7 @@ function MemberDirectory({ session, projects, selected, projectFilter }: { sessi
   const query = useRecords<Member[]>("/members");
   const [create, setCreate] = useState(false);
   const [edit, setEdit] = useState<Member | null>(null);
+  const [promote, setPromote] = useState<Member | null>(null);
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<string>();
   const manageable = projects.filter(canManage);
@@ -55,9 +56,19 @@ function MemberDirectory({ session, projects, selected, projectFilter }: { sessi
             {grant.editable && <Space size={4}><Button size="small" onClick={() => setEdit(member)}>Change role</Button><DeleteAction compact title="Remove" text={`Remove ${member.display_name || member.email} from ${grant.project_name}? Other project access is preserved.`}
               onConfirm={async () => { await authenticatedRequest(session, `/projects/${grant.project_id}/members/${member.account_id}`, "DELETE"); await query.refetch(); }} /></Space>}
           </div>)}</div> },
-        { title: "", key: "edit", render: (_, member) => (member.can_edit_name || !member.inherited && member.account_id !== session.account.id && manageable.length > 0) && <Button onClick={() => setEdit(member)}>Edit member</Button> },
+        { title: "", key: "edit", render: (_, member) => <Space wrap>
+          {(member.can_edit_name || !member.inherited && member.account_id !== session.account.id && manageable.length > 0) && <Button onClick={() => setEdit(member)}>Edit member</Button>}
+          {session.account.platform_admin && !member.inherited && <Button onClick={() => setPromote(member)}>Grant installation admin</Button>}
+        </Space> },
         { title: "Account created", key: "created", render: (_, member) => new Date(member.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) },
       ]} /></QueryContent>
+    {promote && <Editor title="Grant installation admin" submitLabel="Grant access" close={() => setPromote(null)}
+      submit={async () => {
+        await authenticatedRequest(session, `/members/${promote.account_id}/installation-admin`, "PUT");
+        await query.refetch();
+      }}>
+      <p><strong>{promote.email}</strong> will be able to manage every project, change installation settings and grant this role to other members.</p>
+    </Editor>}
     {create && <Editor<MemberInput> title="Add member" description="Create an account and assign access to one or several projects together. Each project has its own role. Existing users keep their profile and password."
       submitLabel="Add member" close={() => setCreate(false)} initial={{ projects: [{ project_id: manageable.some((project) => project.id === selected) ? selected : manageable.length === 1 ? manageable[0].id : undefined, role: "viewer" }] }}
       submit={async (values) => { await authenticatedRequest(session, "/members", "POST", { ...values, password: values.password || undefined }); await query.refetch(); }}>

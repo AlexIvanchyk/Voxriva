@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -17,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from backend.app.features.templates.images import ImageContent
+from backend.app.features.templates.images import ImageContent, reuse_validated_rasters
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 MAX_INPUT = 3000000
@@ -116,23 +117,12 @@ def failure(
     )
 
 
-def _render(
-    channel: str,
-    draft: DraftContent,
-    context: dict[str, JsonValue],
-    wrappers: dict[str, list[str]] | None = None,
-) -> RenderResult:
-    from jinja2 import StrictUndefined, TemplateError
-    from jinja2.sandbox import ImmutableSandboxedEnvironment
+def _schema_error(
+    schema: dict[str, JsonValue], *, metaschema_checked: bool
+) -> RenderResult | None:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
 
-    from backend.app.features.templates.formats import (
-        format_message,
-        variable_validator,
-    )
-
-    schema = draft.variable_schema
     if schema.get("$schema", DIALECT) != DIALECT or schema.get("type") != "object":
         return failure(
             "schema", "Use a Draft 2020-12 object schema", ["variable_schema"]
@@ -156,9 +146,33 @@ def _render(
 
     try:
         inspect(schema)
-        Draft202012Validator.check_schema(schema)
+        if not metaschema_checked:
+            Draft202012Validator.check_schema(schema)
     except (ValueError, SchemaError) as error:
         return failure("schema", str(error).split("\n")[0][:250], ["variable_schema"])
+    return None
+
+
+def _render(
+    channel: str,
+    draft: DraftContent,
+    context: dict[str, JsonValue],
+    wrappers: dict[str, list[str]] | None = None,
+    *,
+    metaschema_checked: bool = False,
+) -> RenderResult:
+    from jinja2 import StrictUndefined, TemplateError
+    from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+    from backend.app.features.templates.formats import (
+        format_message,
+        variable_validator,
+    )
+
+    schema = draft.variable_schema
+    schema_error = _schema_error(schema, metaschema_checked=metaschema_checked)
+    if schema_error is not None:
+        return schema_error
     effective = {**draft.runtime_defaults, **context}
     validator = variable_validator(schema)
     issues = []
@@ -262,10 +276,17 @@ def _render(
 
     def render(source: str, html: bool = False, keep_newline: bool = False) -> str:
         nonlocal total
-        env.autoescape = html
-        env.keep_trailing_newline = keep_newline
+        output: Iterable[str]
+        if "{" in source:
+            env.autoescape = html
+            env.keep_trailing_newline = keep_newline
+            output = env.from_string(source).generate(effective)
+        else:
+            # Match Jinja's line endings and single trailing newline removal.
+            literal = source.replace("\r\n", "\n").replace("\r", "\n")
+            output = (literal if keep_newline else literal.removesuffix("\n"),)
         chunks = []
-        for chunk in env.from_string(source).generate(effective):
+        for chunk in output:
             total += len(chunk.encode())
             if total > MAX_OUTPUT:
                 raise ValueError("Rendered output exceeds 200 KB")
@@ -302,8 +323,9 @@ def _render(
                 if name not in static_images:
                     raise ValueError("Unknown static image: " + name)
                 image = static_images[name]
-                images[image.cid] = image
-                return "cid:" + image.cid
+                cid = image.cid
+                images[cid] = image
+                return "cid:" + cid
 
             result["html"] = re.sub(
                 r"voxriva-image:([A-Za-z][A-Za-z0-9_-]{0,79})", static, result["html"]
@@ -369,6 +391,7 @@ async def render_message(
             await process.wait()
 
 
+@reuse_validated_rasters()
 def worker() -> None:
     if sys.platform == "linux":
         import resource
@@ -397,10 +420,11 @@ def worker() -> None:
         if schema_errors:
             print(RenderResult(errors=schema_errors).model_dump_json())
             return
-        # Validate schema and reference restrictions before attempting generation.
-        checked = _render(payload["channel"], draft, {})
-        if any(issue.code == "schema" for issue in checked.errors):
-            print(checked.model_dump_json())
+        # Diagnostics checked the metaschema. Apply Voxriva's restrictions
+        # before generating examples from the same schema.
+        schema_error = _schema_error(draft.variable_schema, metaschema_checked=True)
+        if schema_error is not None:
+            print(schema_error.model_dump_json())
             return
         try:
             context = example_value(draft.variable_schema)
@@ -438,6 +462,7 @@ def worker() -> None:
             DraftContent.model_validate(payload["draft"]),
             payload["context"],
             payload.get("wrappers"),
+            metaschema_checked=bool(payload.get("authoring")),
         )
     )
     result.diagnostics = notes

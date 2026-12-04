@@ -5,6 +5,9 @@ import binascii
 import hashlib
 import io
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Literal
 
 from PIL import Image, UnidentifiedImageError
@@ -16,6 +19,21 @@ MAX_IMAGE_PIXELS = 4000000
 MIMES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
 
+_validated_rasters: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "validated_rasters", default=None
+)
+
+
+@contextmanager
+def reuse_validated_rasters() -> Iterator[None]:
+    """Reuse successful pixel checks for the exact same bytes and MIME in one render."""
+    token = _validated_rasters.set(set())
+    try:
+        yield
+    finally:
+        _validated_rasters.reset(token)
+
+
 class ImageContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     media_type: Literal["image/png", "image/jpeg", "image/webp"]
@@ -23,6 +41,10 @@ class ImageContent(BaseModel):
 
     @model_validator(mode="after")
     def raster(self) -> "ImageContent":
+        validated = _validated_rasters.get()
+        key = (self.media_type, self.content_base64)
+        if validated is not None and key in validated:
+            return self
         try:
             data = base64.b64decode(self.content_base64, validate=True)
             if not data or len(data) > MAX_IMAGE_BYTES:
@@ -57,6 +79,8 @@ class ImageContent(BaseModel):
             raise ValueError("Invalid raster image") from None
         if base64.b64encode(data).decode() != self.content_base64:
             raise ValueError("Use canonical padded base64")
+        if validated is not None and len(validated) < 32:
+            validated.add(key)
         return self
 
     @property
@@ -129,8 +153,9 @@ def resolve_images(value: Any, schema: Any, images: dict[str, ImageContent]) -> 
         if schema.get("x-voxriva-image") != 1 or schema.get("type") != "object":
             raise ValueError("Use x-voxriva-image: 1 with an object schema")
         image = ImageContent.model_validate(value)
-        images[image.cid] = image
-        return "cid:" + image.cid
+        cid = image.cid
+        images[cid] = image
+        return "cid:" + cid
     if isinstance(value, dict):
         return {
             key: resolve_images(

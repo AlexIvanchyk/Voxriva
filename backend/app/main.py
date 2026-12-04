@@ -29,6 +29,7 @@ from backend.app.features.system.router import system_router
 from backend.app.features.templates.router import router as templates
 from backend.app.features.templates.versions_router import router as template_versions
 from backend.app.infrastructure.errors import ApplicationError
+from backend.app.infrastructure.preview_cache import PreviewCache
 from backend.app.infrastructure.resources import Dependencies
 from backend.app.infrastructure.settings import Settings
 
@@ -58,6 +59,7 @@ def create_app(
         application.state.password_slots = asyncio.Semaphore(2)
         application.state.preview_slots = asyncio.Semaphore(2)
         application.state.preview_limits = {}
+        application.state.preview_cache = PreviewCache()
         application.state.provider_registry = discover()
         application.state.provider_slots = asyncio.Semaphore(2)
         application.state.provider_limits = {}

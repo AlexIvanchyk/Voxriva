@@ -157,7 +157,7 @@ def create_server(
 ) -> MCPServer:
     server = RedactedServer(
         "Voxriva template authoring",
-        version="0.3.0",
+        version="0.4.0",
         log_level="ERROR",
         instructions=(
             "Work with synthetic template data only. Read exact branch IDs and revisions first. "

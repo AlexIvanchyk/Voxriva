@@ -21,7 +21,7 @@ COPY sdk/python/ ./
 RUN pip wheel --no-deps --wheel-dir /dist .
 
 FROM ${PYTHON_IMAGE} AS runtime
-ARG VERSION=0.3.0
+ARG VERSION=0.4.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Voxriva" org.opencontainers.image.version=$VERSION org.opencontainers.image.revision=$REVISION io.voxriva.own-code.license="MIT" io.voxriva.third-party-notices="/app/release-metadata/third-party"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 VOXRIVA_VERSION=$VERSION
@@ -31,9 +31,10 @@ COPY requirements-runtime.lock ./
 RUN --mount=type=cache,target=/root/.cache/pip pip install --no-compile -r requirements-runtime.lock setuptools==80.9.0
 COPY pyproject.toml LICENSE THIRD_PARTY_NOTICES.md ./
 COPY backend/ backend/
-COPY scripts/collect-third-party.py /license-tools/
+COPY scripts/collect-third-party.py scripts/prepare-iri-validators.py /license-tools/
 COPY scripts/licenses/ /license-tools/licenses/
 RUN pip install --no-cache-dir --no-compile --no-build-isolation --no-deps . \
+    && python /license-tools/prepare-iri-validators.py \
     && mkdir -p /app/release-metadata \
     && pip freeze --all > /app/release-metadata/python-resolved.txt \
     && pip inspect > /app/release-metadata/python-packages.json \
@@ -49,7 +50,7 @@ COPY alembic.ini ./
 COPY migrations/ migrations/
 COPY --from=frontend /build/dist/ frontend/dist/
 COPY --from=frontend-notices /third-party/frontend/ /app/release-metadata/third-party/frontend/
-COPY --from=sdk /dist/voxriva_sdk-0.3.0-py3-none-any.whl frontend/dist/downloads/
+COPY --from=sdk /dist/voxriva_sdk-0.4.0-py3-none-any.whl frontend/dist/downloads/
 COPY contracts/delivery-v1.openapi.json frontend/dist/downloads/
 USER 10001
 EXPOSE 8000

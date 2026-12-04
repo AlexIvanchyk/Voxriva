@@ -7,7 +7,7 @@ test("serves the dashboard and records the initial migration in persistent Postg
   const migration = "0014_email_layouts";
   const database = ["exec", "-T", "postgres", "psql", "-U", "voxriva", "-d", "voxriva", "-Atc"];
   await page.goto("/");
-  await expect(page.getByText("API version 0.3.0")).toBeVisible();
+  await expect(page.getByText("API version 0.4.0")).toBeVisible();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   await expect(page.getByText("Ready", { exact: true })).toHaveCount(3);
   expect(compose(...database, "SELECT version_num FROM alembic_version").trim()).toBe(migration);

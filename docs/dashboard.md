@@ -48,7 +48,7 @@ states and the available recovery actions.
 | Project administrator | Manage project members, environments, keys and provider bindings |
 | Operator | Inspect delivery and replay eligible failures |
 | Viewer | Read the content and operational information their project role permits |
-| Installation administrator | Bootstrap accounts and manage installation-wide settings |
+| Installation administrator | Manage installation-wide settings and grant installation admin access in Members |
 
 Memberships are independent per project. Shared-template writes check access
 across every connected project. See [projects, members and keys](journeys/workspace.md)
