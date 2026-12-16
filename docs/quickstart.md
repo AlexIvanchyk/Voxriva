@@ -27,19 +27,18 @@ run. The launcher creates the workspace, login and local mail provider for you.
       python3 scripts/example.py
     ```
 
-=== "Mac with Apple Silicon · 0.1.1"
+=== "Apple Silicon or Linux ARM64 · 0.4.0"
 
-    Use the native ARM image for this demo on an M-series Mac. The 0.1.1 source
-    archive supplies its matching launcher and Compose files. The `--image`
-    option runs the prebuilt application. Features introduced in later releases,
-    such as reusable email layouts, require a newer version.
+    Use the launcher from the tagged source archive. The original 0.4.0
+    operator download pins its demo to AMD64. The source launcher with
+    `--image` lets Docker select the native ARM64 image without a local build.
 
     ```sh
     mkdir voxriva-demo && cd voxriva-demo &&
-      curl -fsSL -o Voxriva-0.1.1.tar.gz https://github.com/AlexIvanchyk/Voxriva/archive/refs/tags/v0.1.1.tar.gz &&
-      tar -xzf Voxriva-0.1.1.tar.gz &&
-      cd Voxriva-0.1.1 &&
-      python3 scripts/example.py --image ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch
+      curl -fsSL -o Voxriva-0.4.0.tar.gz https://github.com/AlexIvanchyk/Voxriva/archive/refs/tags/v0.4.0.tar.gz &&
+      tar -xzf Voxriva-0.4.0.tar.gz &&
+      cd Voxriva-0.4.0 &&
+      python3 scripts/example.py --image ghcr.io/alexivanchyk/voxriva:0.4.0
     ```
 
 Keep this terminal in the extracted directory for the rest of the guide.

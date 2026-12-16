@@ -3,18 +3,18 @@
 The application, frontend and Python SDK source are version **0.4.0**. See the
 [0.4.0 prerelease notes](releases/0.4.0.md) for changes and upgrade steps.
 
-For the [local Docker demo](quickstart.md#start-locally), use the **0.4.0**
-release bundle on Linux x86-64 or the native **0.1.1** application image on
-Apple Silicon. Both routes run the Northstar first-email example. The Apple
-Silicon route demonstrates the features available in 0.1.1.
+Both image packages use the same **0.4.0** tag on Linux AMD64 and ARM64.
+For the [local Docker demo](quickstart.md#start-locally), use the operator
+download on x86-64 and the matching source launcher on ARM64. The original
+operator download still pins its demo Compose files to AMD64.
 
 ## Where to get it
 
 | Component | Distribution |
 | --- | --- |
 | Source | [0.4.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.4.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.4.0) |
-| Application | [`ghcr.io/alexivanchyk/voxriva:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64. The Apple Silicon demo uses the ARM64 variant of `ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch` with the 0.1.1 launcher. |
-| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 |
+| Application | [`ghcr.io/alexivanchyk/voxriva:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64 and ARM64 |
+| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 and ARM64 |
 | Operator download | [Voxriva-0.4.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/Voxriva-0.4.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/OPERATOR-SHA256SUMS) |
 | Python delivery SDK | The 0.4.0 application includes the matching 0.4.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
 | Documentation | [Public documentation](https://alexivanchyk.github.io/Voxriva/) |
@@ -47,12 +47,12 @@ These materials document the distributed components; they are not a blanket lega
 
 | Area | Current scope |
 | --- | --- |
-| CI target | Ubuntu 24.04 x86-64, Python 3.13, Node.js 22 and pinned Chromium |
+| CI target | Ubuntu 24.04 x86-64 and native ARM64 release builds, Python 3.13, Node.js 22 and pinned Chromium |
 | Local example launcher | Host Python 3.10+ on macOS/Linux, Docker Engine and Compose v2. See the [platform-specific image and launcher pair](quickstart.md#start-locally). |
 | Native development | Python 3.12+ and Node.js 22+; separately configured PostgreSQL/Redis |
 | Delivery SDK | Python 3.10+ and HTTPX; sync and async clients |
 | Production tooling | One Linux Docker host, Engine 28+, Compose v2, PostgreSQL 17, Redis and operator-supplied TLS; data tools need Python 3.11+ |
-| Capacity and additional platforms | Minimum CPU/RAM, throughput, ARM64/other OS guarantees and a production support matrix have not been published |
+| Capacity and additional platforms | Minimum CPU/RAM, throughput, other OS guarantees and a production support matrix have not been published |
 
 The CI target describes configured checks, not evidence that a particular commit
 passed them. Use checks and runtime evidence for the exact revision/image you
@@ -73,6 +73,17 @@ must match release metadata. Back up the database and complete keyring before
 upgrading and follow the [upgrade/restore runbook](../PRODUCTION.md).
 
 ## Verification
+
+The [0.4.0 ARM64 build](https://github.com/AlexIvanchyk/Voxriva/actions/runs/49865701825)
+used the original release commit. The original AMD64 digests in
+[`published-digests.json`](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/published-digests.json)
+identify the AMD64 children. Use the index digest to pin both architectures
+or a child digest to select one architecture explicitly.
+
+| 0.4.0 package | Index digest |
+| --- | --- |
+| `ghcr.io/alexivanchyk/voxriva` | `sha256:a1a0c5a4c68d01563c73e3808f666e82054b21511df650dbd805ceb1669fe863` |
+| `ghcr.io/alexivanchyk/voxriva-mcp` | `sha256:02a3a3485f02f776443ea0dc82fa934a6db0340d1ec973bd09bf009c34870fbd` |
 
 The [0.3.0 release candidate](https://github.com/AlexIvanchyk/Voxriva/actions/runs/46717640722/job/142899810622)
 ran the operator bundle on Linux AMD64 and checked receipt of the Northstar

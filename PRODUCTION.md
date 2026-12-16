@@ -17,8 +17,8 @@ monitoring is explicitly disabled. The existing isolated Docker collector remain
 available in the local demo stack.
 
 1. Download the reviewed operator bundle from the GitHub release and verify its
-   `OPERATOR-SHA256SUMS` before extraction. The configured public image is
-   `ghcr.io/alexivanchyk/voxriva:0.1.1` (linux/amd64). For an offline image archive,
+   `OPERATOR-SHA256SUMS` before extraction. Docker selects Linux AMD64 or ARM64
+   from the version tag for both 0.4.0 packages. For an offline image archive,
    verify the artifact checksums:
    `shasum -a 256 -c SHA256SUMS`. A `RELEASE-BLOCKED` file means the
    candidate failed a required scan and must not be promoted. For a locally built archive run

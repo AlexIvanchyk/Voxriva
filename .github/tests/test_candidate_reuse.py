@@ -91,6 +91,14 @@ class CandidateReuseTests(unittest.TestCase):
         self.assertEqual(selected["artifact_id"], "456")
         self.assertEqual(selected["validated_for_run_id"], "999")
 
+    def test_nested_ci_cannot_replace_the_manual_native_jobs(self):
+        for arch in ("amd64", "arm64"):
+            self.jobs.append({"name": f"checks / native ({arch})", "status": "completed", "conclusion": "skipped"})
+        self.assertEqual(self.select()["artifact_id"], "456")
+        self.jobs = [job for job in self.jobs if job["name"] != "native (arm64)"]
+        with self.assertRaisesRegex(ValueError, "missing a successful required job"):
+            self.select()
+
     def test_only_a_main_push_with_successful_packaging_can_supply_a_ci_candidate(self):
         self.use_main_candidate()
         selected = self.select()
@@ -112,6 +120,7 @@ class CandidateReuseTests(unittest.TestCase):
         for field, value in (
             ("event", "pull_request"), ("head_sha", "d" * 40),
             ("workflow_id", 43), ("path", ".github/workflows/other.yml"),
+            ("path", ".github/workflows/arm64.yml"),
             ("status", "in_progress"), ("conclusion", "failure"),
             ("repository", {"id": 8, "full_name": "example/source"}),
             ("head_repository", {"id": 8, "full_name": "fork/source"}),

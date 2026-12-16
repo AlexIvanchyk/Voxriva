@@ -56,6 +56,31 @@ class PairTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pair(False)
 
+    def test_reuse_checks_identity_of_both_native_runs(self):
+        self.pair()
+        approved = {
+            "source": "example/source", "revision": self.args[1],
+            "workflow": self.origin[0], "event": self.origin[1],
+            "run_id": "10", "run_attempt": "1",
+            "validated_for_run_id": "11", "validated_for_run_attempt": "1",
+        }
+        with patch.dict(os.environ, GITHUB_RUN_ID="11"):
+            self.assertEqual(metadata.pair(self.root, *self.args, approved, None)["run_id"], "10")
+            with self.assertRaisesRegex(ValueError, "workflow provenance"):
+                metadata.pair(self.root, *self.args, dict(approved, run_attempt="2"), None)
+
+    def test_wrong_loaded_architecture_fails_before_tagging(self):
+        data = self.pair()
+        record = data["images"]["application"]["platforms"]["amd64"]
+        image = {"Id": record["image_id"], "Architecture": "arm64", "Os": "linux",
+                 "Config": {"Labels": {}}}
+        with patch.object(platforms.subprocess, "run") as docker, patch.object(
+            platforms.subprocess, "check_output", return_value=json.dumps([image])
+        ), self.assertRaisesRegex(ValueError, "Loaded image"):
+            platforms.load_images(self.root, data["images"], *self.args[:2])
+        docker.assert_called_once()
+        self.assertEqual(docker.call_args.args[0][:2], ["docker", "load"])
+
     def test_reindexed_wrong_platform_is_rejected(self):
         root = self.root / "arm64"
         path = root / "application/image-inspect.json"

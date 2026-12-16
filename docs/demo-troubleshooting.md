@@ -49,11 +49,11 @@ sample template. [Choose the Docker demo for your platform](quickstart.md#start-
 
 If you already tried another download and the launcher reports an existing
 demo, keep its directory and data. For a separate Apple Silicon demo, extract
-the 0.1.1 archive in a fresh directory, then run this from its `Voxriva-0.1.1`
+the 0.4.0 source archive in a fresh directory, then run this from its `Voxriva-0.4.0`
 folder:
 
 ```sh
-python3 scripts/example.py --name northstar-arm --image ghcr.io/alexivanchyk/voxriva:0.1.1-multiarch
+python3 scripts/example.py --name northstar-arm --image ghcr.io/alexivanchyk/voxriva:0.4.0
 ```
 
 In the lesson, use `output/example/northstar-arm/state.json`. To stop this
