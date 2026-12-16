@@ -50,7 +50,7 @@ def contents(root, version, revision, application_package="alexivanchyk/voxriva"
     marker = "  image: voxriva:local\n  build: .\n"
     if compose.count(marker) != 1:
         raise ValueError("Source Compose application anchor changed")
-    compose = compose.replace(marker, f"  image: {application}\n  platform: linux/amd64\n")
+    compose = compose.replace(marker, f"  image: {application}\n")
     production = data["compose.production.yaml"].decode()
     for component, old in (("postgres", "postgres:17-alpine"), ("redis", "redis:7-alpine")):
         pinned = re.search(r"image: \$\{VOXRIVA_" + component.upper() + r"_IMAGE:-([^}]+)\}", production)
@@ -63,15 +63,15 @@ def contents(root, version, revision, application_package="alexivanchyk/voxriva"
     marker = "    image: voxriva-mcp:local\n    build:\n      context: .\n      dockerfile: Dockerfile.mcp\n"
     if overlay.count(marker) != 1:
         raise ValueError("Source MCP Compose image changed")
-    data["compose.mcp.yaml"] = overlay.replace(marker, f"    image: {mcp}\n    platform: linux/amd64\n").encode()
+    data["compose.mcp.yaml"] = overlay.replace(marker, f"    image: {mcp}\n").encode()
     data["distribution.json"] = (json.dumps({
-        "schema": 1, "version": version, "revision": revision,
-        "platform": "linux/amd64", "application_image": application, "mcp_image": mcp,
+        "schema": 2, "version": version, "revision": revision,
+        "platforms": ["linux/amd64", "linux/arm64"], "application_image": application, "mcp_image": mcp,
     }, indent=2) + "\n").encode()
     data["RUN.md"] = (
         f"# Voxriva {version}\n\n"
         "Requires Docker Engine with Compose v2 and Python 3.10+ on macOS/Linux.\n"
-        "Published container platform: linux/amd64. No checkout or build is needed.\n\n"
+        "Published for linux/amd64 and linux/arm64. No checkout or build is needed.\n\n"
         "```sh\npython3 scripts/example.py\n```\n\n"
         "The launcher prints local dashboard/inbox URLs and a protected login-file location.\n"
         "Stop: `python3 scripts/example.py stop`. Remove this example: `python3 scripts/example.py remove`.\n\n"

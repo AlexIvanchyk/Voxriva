@@ -76,6 +76,10 @@ def current_candidate_origin() -> tuple[str, str]:
     ref = os.environ["GITHUB_WORKFLOW_REF"]
     path = ref.removeprefix(os.environ["GITHUB_REPOSITORY"] + "/").split("@", 1)[0]
     event = os.environ["GITHUB_EVENT_NAME"]
+    # The fixed backfill can index its own native archive, but is never
+    # an accepted source for the ordinary release candidate selector.
+    if path == ".github/workflows/arm64.yml" and event == "workflow_dispatch":
+        return path, event
     if CANDIDATE_ORIGINS.get(path) != event or (
         path == CI_WORKFLOW and os.environ["GITHUB_REF"] != "refs/heads/main"
     ):
@@ -223,6 +227,10 @@ def select_candidate(
     run = github_json(f"{prefix}/runs/{run_id}")
     path = run["path"].split("@", 1)[0]
     event = run["event"]
+    # The fixed backfill can index its own native archive, but is never
+    # an accepted source for the ordinary release candidate selector.
+    if path == ".github/workflows/arm64.yml" and event == "workflow_dispatch":
+        return path, event
     if CANDIDATE_ORIGINS.get(path) != event or (
         path == CI_WORKFLOW and run.get("head_branch") != "main"
     ):
@@ -374,6 +382,13 @@ def source_evidence(junit: Path, revision: str, output: Path) -> None:
     )
 
 
+def native_platform() -> str:
+    platform = os.environ.get("DOCKER_DEFAULT_PLATFORM", "linux/amd64")
+    if platform not in ("linux/amd64", "linux/arm64"):
+        raise ValueError("Unsupported candidate platform")
+    return platform
+
+
 def bind_evidence(
     source: Path, inspect: Path, version: str, revision: str, runtime: str, output: Path
 ) -> None:
@@ -391,8 +406,8 @@ def bind_evidence(
         raise ValueError("Source evidence and image revision differ")
     if labels["org.opencontainers.image.version"] != version:
         raise ValueError("Image version does not match the requested version")
-    if image["Os"] != "linux" or image["Architecture"] != "amd64":
-        raise ValueError("This CI configuration validates only linux/amd64 candidates")
+    if f"{image['Os']}/{image['Architecture']}" != native_platform():
+        raise ValueError("Image does not match the selected platform")
     checks = {}
     for category, required in SECURITY_TESTS.items():
         record = evidence["checks"][category]
@@ -442,7 +457,7 @@ def index_bundle(
             "schema_version": 2,
             "version": version,
             "revision": revision,
-            "platform": "linux/amd64",
+            "platform": native_platform(),
             "source": os.environ["GITHUB_REPOSITORY"],
             "run_id": os.environ["GITHUB_RUN_ID"],
             "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
@@ -491,7 +506,7 @@ def verify_bundle(
         data["schema_version"] != 2
         or data["version"] != version
         or data["revision"] != revision
-        or data["platform"] != "linux/amd64"
+        or data["platform"] != native_platform()
     ):
         raise ValueError("Artifact version/revision/platform mismatch")
     expected = {

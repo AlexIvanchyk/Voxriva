@@ -10,7 +10,12 @@ output=${3:?Supply a fresh absolute output directory}
 [[ "$output" = /* && ! -e "$output" ]] || { echo 'Use a fresh absolute directory.' >&2; exit 1; }
 python3 "$root/.github/scripts/release_metadata.py" preflight --root "$PWD" --version "$version" --revision "$revision"
 mkdir -p "$output"
-export DOCKER_DEFAULT_PLATFORM=linux/amd64
+case "$(uname -m)" in
+    x86_64) native=linux/amd64 ;;
+    aarch64|arm64) native=linux/arm64 ;;
+    *) exit 1 ;;
+esac
+[[ "${DOCKER_DEFAULT_PLATFORM:?Select the native platform}" == "$native" ]]
 stage_start=$SECONDS
 report_stage() {
     printf -- '- Release candidate %s — %ss\n' "$1" "$((SECONDS - stage_start))" |
@@ -28,11 +33,11 @@ report_stage 'base image resolution'
 app_image="voxriva:ci-$revision"
 mcp_image="voxriva-mcp:ci-$revision"
 source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-docker build --platform linux/amd64 --build-arg "PYTHON_IMAGE=$python_digest" \
+docker build --platform "$native" --build-arg "PYTHON_IMAGE=$python_digest" \
     --build-arg "NODE_IMAGE=$node_digest" --build-arg "VERSION=$version" --build-arg "REVISION=$revision" \
     --label "org.opencontainers.image.source=$source_url" -t "$app_image" .
 report_stage 'application image build'
-docker build --platform linux/amd64 -f Dockerfile.mcp --build-arg "PYTHON_IMAGE=$python_digest" \
+docker build --platform "$native" -f Dockerfile.mcp --build-arg "PYTHON_IMAGE=$python_digest" \
     --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$revision" \
     --label "org.opencontainers.image.source=$source_url" -t "$mcp_image" .
 report_stage 'MCP image build'

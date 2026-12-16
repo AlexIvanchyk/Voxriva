@@ -29,7 +29,8 @@ class OperatorBundleTests(unittest.TestCase):
         self.assertFalse(any(name.startswith(("backend/", "frontend/", ".git/")) for name in files))
         for name in ("compose.yaml", "compose.mcp.yaml"):
             self.assertNotIn(b"build:", files[name])
-            self.assertIn(b"platform: linux/amd64", files[name])
+            self.assertNotIn(b"platform:", files[name])
+        self.assertEqual(json.loads(files["distribution.json"])["platforms"], ["linux/amd64", "linux/arm64"])
         self.assertIn(b"ghcr.io/alexivanchyk/voxriva:0.1.1", files["distribution.json"])
         self.assertIn(b"a" * 40, files["distribution.json"])
         self.assertIn(b"redis:7.4.7-alpine@sha256:", files["compose.yaml"])

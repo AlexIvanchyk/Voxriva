@@ -20,7 +20,7 @@ operator=$(find "$work" -mindepth 1 -maxdepth 1 -type d)
 cd "$operator"
 sha256sum --check SHA256SUMS
 [[ ! -e Dockerfile && ! -d backend && ! -d frontend && ! -d .git ]]
-docker image inspect "$mcp_image" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+docker image inspect "$mcp_image" --format '{{.Os}}/{{.Architecture}}' | grep -Fx "${DOCKER_DEFAULT_PLATFORM:?}"
 docker compose --env-file deploy/production.env.example \
     -f compose.production.yaml -f compose.mcp.production.yaml config --format json > "$work/production.json"
 python3 - "$work/production.json" <<'PY'
