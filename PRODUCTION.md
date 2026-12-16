@@ -183,6 +183,8 @@ The published `release.json` (schema 3) lists each package's archive and image
 ID by architecture. `published-digests.json` records each index digest and
 its two child digests. Run **Published distribution smoke** for the released
 version after the SDK is available on PyPI. Both native installs must pass.
+For 0.4.0, select `bundled_sdk` to exercise the matching wheel from the image.
+The smoke report records that distinction. PyPI verification remains the default.
 
 The separate **Complete the 0.4.0 platform pair** workflow is restricted to the
 original 0.4.0 source and pre-recorded AMD64 digests. Promotion requires

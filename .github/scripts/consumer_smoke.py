@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise the installed PyPI SDK against the downloaded operator distribution."""
+"""Exercise the installed SDK against the downloaded operator distribution."""
 import asyncio
 import importlib.metadata
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -57,8 +58,8 @@ async_result = asyncio.run(check_async())
 async_receipt = receipt(async_result.id)
 assert async_receipt["mailpit_receipts"] == 3  # launcher + sync + async; replay adds nothing
 evidence = {
-    "version": version, "distribution": "PyPI", "sync": sync_receipt,
+    "version": version, "distribution": os.environ.get("SDK_SOURCE", "PyPI"), "sync": sync_receipt,
     "async": async_receipt, "idempotent_replay": True, "source_checkout": False,
 }
 evidence_path.write_text(json.dumps(evidence, indent=2) + "\n")
-print("Installed PyPI SDK: sync/async SMTP receipts, inline images and idempotent replay verified.")
+print("Installed SDK: sync/async SMTP receipts, inline images and idempotent replay verified.")

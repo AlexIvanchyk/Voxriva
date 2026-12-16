@@ -8,6 +8,10 @@ on:
         required: true
         default: '0.4.0'
         type: string
+      bundled_sdk:
+        description: Test the wheel inside the 0.4.0 application image (no 0.4.0 PyPI release)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
     timeout-minutes: 20
     env:
       RELEASE_VERSION: ${{ inputs.version }}
+      SDK_SOURCE: ${{ inputs.bundled_sdk && 'bundled' || 'PyPI' }}
       DOCKER_DEFAULT_PLATFORM: linux/${{ matrix.arch }}
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -85,7 +90,14 @@ jobs:
           cd "$OPERATOR"
           test ! -e Dockerfile && test ! -d backend && test ! -d .git
           sha256sum --check SHA256SUMS
+          # Only the historical bundle predates native platform selection.
+          if [[ "$RELEASE_VERSION" == 0.4.0 && "$DOCKER_DEFAULT_PLATFORM" == linux/arm64 ]]; then
+            grep -q '^  platform: linux/amd64$' compose.yaml
+            sed -i '/^  platform: linux\/amd64$/d' compose.yaml
+          fi
           python scripts/example.py --name published
+          api=$(docker ps -q --filter label=com.docker.compose.project=voxriva-example-published --filter label=com.docker.compose.service=api)
+          test "$(docker inspect --format '{{.Image}}' "$api")" = "$(docker image inspect --format '{{.Id}}' "ghcr.io/alexivanchyk/voxriva:$RELEASE_VERSION")"
       - name: Start the published MCP image with its release configuration
         run: |
           mcp_env=(-e VOXRIVA_MCP_API_URL=http://api:8000)
@@ -113,10 +125,18 @@ jobs:
             --output "$RUNNER_TEMP/consumer_mcp_smoke.py"
           docker exec -i voxriva-public-mcp python -c "$(cat "$RUNNER_TEMP/consumer_mcp_smoke.py")" \
             < "$OPERATOR/output/example/published/state.json" > "$EVIDENCE/mcp-http.json"
-      - name: Install the published SDK from PyPI and send sync and async emails
+      - name: Install the selected SDK and verify sync and async deliveries
         run: |
           python -m venv "$RUNNER_TEMP/published-sdk"
-          "$RUNNER_TEMP/published-sdk/bin/python" -m pip install --index-url https://pypi.org/simple "voxriva-sdk==$RELEASE_VERSION"
+          sdk="voxriva-sdk==$RELEASE_VERSION"
+          if [[ "$SDK_SOURCE" == bundled ]]; then
+            test "$RELEASE_VERSION" = 0.4.0
+            wheel=voxriva_sdk-0.4.0-py3-none-any.whl
+            api=$(docker ps -q --filter label=com.docker.compose.project=voxriva-example-published --filter label=com.docker.compose.service=api)
+            sdk="$RUNNER_TEMP/$wheel"
+            docker cp "$api:/app/frontend/dist/downloads/$wheel" "$sdk"
+          fi
+          "$RUNNER_TEMP/published-sdk/bin/python" -m pip install --index-url https://pypi.org/simple "$sdk"
           "$RUNNER_TEMP/published-sdk/bin/python" -m pip check
           curl --fail --silent --show-error --location --proto '=https' \
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/consumer_smoke.py" \
@@ -133,7 +153,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: success()
         with:
-          name: published-consumer-${{ matrix.arch }}-${{ inputs.version }}-${{ github.run_id }}
+          name: published-consumer-${{ env.SDK_SOURCE }}-${{ matrix.arch }}-${{ inputs.version }}-${{ github.run_id }}
           path: ${{ runner.temp }}/consumer-evidence/
           if-no-files-found: error
           retention-days: 30
