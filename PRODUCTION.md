@@ -171,6 +171,24 @@ same run. Review its evidence and archives, then dispatch **Release** from the
 matching `vVERSION` tag with `publish=true` and the successful CI run as
 `candidate_run_id`. The tag must point to the commit that produced the candidate.
 
+Each candidate contains the application and MCP images for both Linux AMD64
+and ARM64. Native runners test and scan each pair. The packaging job requires
+matching source evidence and byte-identical operator bundles. The publisher
+loads the four checked archives, verifies their identities and prepares both
+indexes before promoting either version tag. Docker selects the native image
+when pulling either package by version. For offline use, select the matching
+`amd64/` or `arm64/` candidate directory.
+
+The published `release.json` (schema 3) lists each package's archive and image
+ID by architecture. `published-digests.json` records each index digest and
+its two child digests. Run **Published distribution smoke** for the released
+version after the SDK is available on PyPI. Both native installs must pass.
+
+The separate **Complete the 0.4.0 platform pair** workflow is restricted to the
+original 0.4.0 source and pre-recorded AMD64 digests. Promotion requires
+the maintenance tag `v0.4.0-multiarch` and an explicit publish request.
+It cannot overwrite an existing index or issue a GitHub Release.
+
 If the candidate needs a fresh build, dispatch **Release** with `publish=false`
 for the exact revision. That run performs the full checks and packages its own
 candidate. Re-run all jobs when regenerating candidate evidence after a failed

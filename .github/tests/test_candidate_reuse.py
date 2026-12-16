@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/release_metadata.py"
 sys.path.insert(0, str(SCRIPT.parent))
 import registry  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("candidate_metadata", SCRIPT)
 metadata = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metadata)

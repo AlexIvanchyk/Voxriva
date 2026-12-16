@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: release-${{ github.repository }}-0.4.0
+  group: backfill-${{ github.repository }}-0.4.0
   cancel-in-progress: false
 
 env:
@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      checksum: ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -73,3 +74,49 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  promote:
+    needs: native
+    if: inputs.publish && github.ref == 'refs/tags/v0.4.0-multiarch' && github.actor == 'AlexIvanchyk'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    environment: ghcr-publish
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Require this attempt's exact ARM archive and image IDs before login
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.native.outputs.artifact }}
+          ARTIFACT_SHA: ${{ needs.native.outputs.checksum }}
+        run: |
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/ghcr-auth" >> "$GITHUB_ENV"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/arm64.zip"
+          echo "${ARTIFACT_SHA#sha256:}  $RUNNER_TEMP/arm64.zip" | sha256sum -c -
+          python -m zipfile -e "$RUNNER_TEMP/arm64.zip" "$RUNNER_TEMP/arm64"
+          python .github/scripts/backfill_040.py load
+      - name: Authenticate to GHCR for the approved backfill only
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Preserve both original manifests and promote the tested ARM64 children
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/backfill_040.py publish
+      - if: always()
+        run: rm -rf -- "$RUNNER_TEMP/ghcr-auth"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: backfill-digests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/published-digests.json
+          if-no-files-found: warn
+          retention-days: 90

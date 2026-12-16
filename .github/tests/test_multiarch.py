@@ -98,3 +98,22 @@ class RegistryTests(unittest.TestCase):
                     patch.object(publish, "prepare") as stage, self.assertRaises(RuntimeError):
                 publish.publish(data)
             stage.assert_not_called()
+
+    def test_backfill_reuses_only_original_amd64_and_pushes_arm64(self):
+        manifest, config = registry.digest(b"old"), registry.digest(b"config")
+        record = {"reference": "ghcr.io/example/app:0.4.0", "platforms": {
+            "arm64": {"image_id": registry.digest(b"new-config")},
+        }}
+        children = [
+            {"platform": {"os": "linux", "architecture": arch}, "digest": dig}
+            for arch, dig in zip(platforms.ARCHES, (manifest, registry.digest(b"new")), strict=True)
+        ]
+        with patch.object(registry, "child", side_effect=children) as fetch, patch.object(publish.subprocess, "run") as push:
+            self.assertEqual(publish.prepare("example/app", record, "auth", (manifest, config)),
+                             registry.index(children))
+            self.assertEqual(fetch.call_args_list[0].args, ("example/app", manifest, "auth", "amd64", config))
+            push.assert_called_once()
+            self.assertIn("linux/arm64", push.call_args.args[0])
+            self.assertNotIn(record["reference"], push.call_args.args[0])
+        with patch.object(registry, "child", return_value=children[1]), self.assertRaises(ValueError):
+            publish.prepare("example/app", record, "auth", (manifest, config))
