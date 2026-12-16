@@ -25,7 +25,7 @@ def registry_head(package: str, version: str, auth: str) -> tuple[int, str | Non
             method="HEAD",
             headers={
                 "Authorization": "Bearer " + token,
-                "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+                "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
             },
         )
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -42,36 +42,67 @@ def registry_head(package: str, version: str, auth: str) -> tuple[int, str | Non
         ) from None
 
 
-def main() -> None:
-    root = Path(os.environ["RELEASE_OUTPUT"])
-    data = json.loads((root / "release.json").read_text())
+def prepare(package, record, auth, original=None):
+    from platforms import local_tag
+    from registry import child, index
+
+    children = []
+    for arch in ("amd64", "arm64"):
+        if arch == "amd64" and original:
+            manifest, image_id = original
+            descriptor = child(package, manifest, auth, arch, image_id)
+            if descriptor["digest"] != manifest:
+                raise ValueError("Original AMD64 digest changed")
+        else:
+            image_id = record["platforms"][arch]["image_id"]
+            stage = local_tag(record, arch)
+            subprocess.run(["docker", "push", "--platform", f"linux/{arch}", stage], check=True)
+            descriptor = child(package, stage.split(":")[1], auth, arch, image_id)
+        children.append(descriptor)
+    return index(children)
+
+
+def publish(data, originals=None):
+    from registry import digest, request
+
     config = json.loads((Path(os.environ["DOCKER_CONFIG"]) / "config.json").read_text())
     auth = config["auths"]["ghcr.io"]["auth"]
-    packages = {
-        "application": os.environ["APPLICATION_PACKAGE"],
-        "mcp": os.environ["MCP_PACKAGE"],
-    }
-    for role, package in packages.items():
-        reference = f"ghcr.io/{package}:{data['version']}"
-        if data["images"][role]["reference"] != reference:
+    packages = {"application": os.environ["APPLICATION_PACKAGE"], "mcp": os.environ["MCP_PACKAGE"]}
+    version = data["version"]
+
+    def check_target(role, package):
+        if data["images"][role]["reference"] != f"ghcr.io/{package}:{version}":
             raise RuntimeError("Publication target differs from the verified candidate")
-        status, _ = registry_head(package, data["version"], auth)
-        if status != 404:
-            raise RuntimeError(
-                "A requested version tag already exists; choose a fresh version"
-            )
+        expected = (200, originals[role][0]) if originals else (404, None)
+        if registry_head(package, version, auth) != expected:
+            raise RuntimeError("Unexpected existing tag or changed original manifest")
+
+    for role, package in packages.items():
+        check_target(role, package)
+    # Prepare and verify all child descriptors before changing either version tag.
+    indexes = {
+        role: prepare(package, data["images"][role], auth, originals[role] if originals else None)
+        for role, package in packages.items()
+    }
     digests = {}
     for role, package in packages.items():
-        reference = data["images"][role]["reference"]
-        subprocess.run(["docker", "push", reference], check=True)
-        status, digest = registry_head(package, data["version"], auth)
-        if status != 200 or not digest:
-            raise RuntimeError("Published image manifest digest could not be verified")
-        digests[role] = {
-            "reference": reference,
-            "manifest_digest": digest,
-            "image_id": data["images"][role]["image_id"],
-        }
+        check_target(role, package)
+        index = indexes[role]
+        request(package, version, auth, index)
+        if request(package, version, auth) != index:
+            raise RuntimeError("Published index differs from its verified descriptors")
+        record = data["images"][role]
+        platforms = {}
+        for descriptor in json.loads(index)["manifests"]:
+            arch = descriptor["platform"]["architecture"]
+            manifest = descriptor["digest"]
+            image_id = (originals[role][1] if originals and arch == "amd64"
+                        else record["platforms"][arch]["image_id"])
+            if digest(request(package, manifest, auth)) != manifest:
+                raise ValueError("Published child is unavailable or changed")
+            platforms[arch] = {"image_id": image_id, "manifest_digest": manifest}
+        digests[role] = {"reference": record["reference"], "manifest_digest": digest(index),
+                         "platforms": platforms}
         (Path(os.environ["RUNNER_TEMP"]) / "published-digests.json").write_text(
             json.dumps(
                 {
@@ -93,6 +124,15 @@ def main() -> None:
             )
             + "\n"
         )
+
+
+def main():
+    data = json.loads((Path(os.environ["RELEASE_OUTPUT"]) / "release.json").read_text())
+    if (os.environ.get("PUBLISH_REQUESTED") != "true"
+            or os.environ.get("GITHUB_REF") != "refs/tags/v" + data["version"]
+            or data["revision"] != os.environ["GITHUB_SHA"]):
+        raise ValueError("Expected an explicit publication from the tested tag")
+    publish(data)
 
 
 if __name__ == "__main__":

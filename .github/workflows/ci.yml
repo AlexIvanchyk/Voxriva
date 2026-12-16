@@ -350,16 +350,42 @@ jobs:
           fi
         working-directory: .
 
-  package:
+  native:
+    name: native (${{ matrix.arch }})
     needs: [changes, ci-ready]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.release_version != ''
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      DOCKER_DEFAULT_PLATFORM: linux/${{ matrix.arch }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/package-release
+        with:
+          version: ${{ needs.changes.outputs.release_version }}
+          application_package: alexivanchyk/voxriva
+          mcp_package: alexivanchyk/voxriva-mcp
+
+  package:
+    needs: [changes, native]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.release_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble-release
         with:
           version: ${{ needs.changes.outputs.release_version }}
           application_package: alexivanchyk/voxriva

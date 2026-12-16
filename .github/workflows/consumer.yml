@@ -6,7 +6,7 @@ on:
       version:
         description: 'Published version, without v'
         required: true
-        default: '0.1.1'
+        default: '0.4.0'
         type: string
 
 permissions:
@@ -14,11 +14,19 @@ permissions:
 
 jobs:
   anonymous-install:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       RELEASE_VERSION: ${{ inputs.version }}
-      DOCKER_DEFAULT_PLATFORM: linux/amd64
+      DOCKER_DEFAULT_PLATFORM: linux/${{ matrix.arch }}
     steps:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -58,7 +66,7 @@ jobs:
           test ! -e "$DOCKER_CONFIG/config.json"
           for package in voxriva voxriva-mcp; do
             image="ghcr.io/alexivanchyk/$package:$RELEASE_VERSION"
-            docker pull --platform linux/amd64 "$image"
+            docker pull --platform "$DOCKER_DEFAULT_PLATFORM" "$image"
             docker image inspect "$image" --format '{{json .}}' > "$EVIDENCE/$package-image.json"
           done
           python - <<'PY'
@@ -67,7 +75,7 @@ jobs:
           expected = json.loads((Path(os.environ['OPERATOR']) / 'distribution.json').read_text())
           for name in ('voxriva', 'voxriva-mcp'):
               image = json.loads((Path(os.environ['EVIDENCE']) / f'{name}-image.json').read_text())
-              assert image['Os'] == 'linux' and image['Architecture'] == 'amd64'
+              assert image['Os'] == 'linux' and image['Architecture'] == os.environ['DOCKER_DEFAULT_PLATFORM'].split('/')[1]
               labels = image['Config']['Labels']
               assert labels['org.opencontainers.image.version'] == os.environ['RELEASE_VERSION']
               assert labels['org.opencontainers.image.revision'] == expected['revision']
@@ -125,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: success()
         with:
-          name: published-consumer-${{ inputs.version }}-${{ github.run_id }}
+          name: published-consumer-${{ matrix.arch }}-${{ inputs.version }}-${{ github.run_id }}
           path: ${{ runner.temp }}/consumer-evidence/
           if-no-files-found: error
           retention-days: 30

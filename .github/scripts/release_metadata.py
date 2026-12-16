@@ -20,7 +20,7 @@ CI_WORKFLOW = ".github/workflows/ci.yml"
 CANDIDATE_ORIGINS = {RELEASE_WORKFLOW: "workflow_dispatch", CI_WORKFLOW: "push"}
 RELEASE_VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?"
 REQUIRED_CANDIDATE_JOBS = {
-    "preflight", "package", "changes", "docs", "workflow-policy", "backend",
+    "preflight", "package", "native (amd64)", "native (arm64)", "changes", "docs", "workflow-policy", "backend",
     "frontend-security", "trivy", "ci-ready",
     "e2e-images (application)", "e2e-images (mcp)",
     *(f"e2e ({suite})" for suite in ("chromium-1", "chromium-2", "cloud", "crash", "sdk", "mcp", "mcp-keys")),
@@ -227,10 +227,6 @@ def select_candidate(
     run = github_json(f"{prefix}/runs/{run_id}")
     path = run["path"].split("@", 1)[0]
     event = run["event"]
-    # The fixed backfill can index its own native archive, but is never
-    # an accepted source for the ordinary release candidate selector.
-    if path == ".github/workflows/arm64.yml" and event == "workflow_dispatch":
-        return path, event
     if CANDIDATE_ORIGINS.get(path) != event or (
         path == CI_WORKFLOW and run.get("head_branch") != "main"
     ):
@@ -257,7 +253,7 @@ def select_candidate(
     for job in jobs:
         name = job["name"].rsplit(" / ", 1)[-1]
         # A manual candidate calls CI, whose own package job is skipped.
-        if name == "package" and job["name"] != name:
+        if name in {"package", "native (amd64)", "native (arm64)"} and job["name"] != name:
             continue
         by_name.setdefault(name, []).append(job)
     required_jobs = REQUIRED_CANDIDATE_JOBS
@@ -468,6 +464,12 @@ def index_bundle(
             "security_policy": "app-gates-v2; OS scan optional/advisory",
         },
     )
+    write_checksums(root)
+
+
+def write_checksums(root: Path) -> None:
+    if (root / "SHA256SUMS").exists():
+        raise ValueError("Refusing to overwrite an indexed candidate")
     # Inner candidates are already immutable. This adds a separate outer index.
     lines = []
     for path in sorted(root.rglob("*")):
@@ -483,6 +485,12 @@ def verify_bundle(
     source_run: dict[str, str] | None = None,
     origin: tuple[str, str] = (RELEASE_WORKFLOW, "workflow_dispatch"),
 ) -> None:
+    verify_checksums(root)
+    data = json.loads((root / "release.json").read_text())
+    validate_native(data, version, revision, app, mcp, source_run, origin, native_platform())
+
+
+def verify_checksums(root: Path) -> None:
     if any(path.is_symlink() for path in root.rglob("*")):
         raise ValueError("Release artifacts must not contain symlinks")
     entries = set()
@@ -501,20 +509,22 @@ def verify_bundle(
     }
     if not entries or entries != actual:
         raise ValueError("Artifact index is empty or incomplete")
-    data = json.loads((root / "release.json").read_text())
+
+
+def validate_native(data, version, revision, app, mcp, source_run, origin, platform):
     if (
         data["schema_version"] != 2
         or data["version"] != version
         or data["revision"] != revision
-        or data["platform"] != native_platform()
+        or data["platform"] != platform
     ):
         raise ValueError("Artifact version/revision/platform mismatch")
     expected = {
         "source": os.environ["GITHUB_REPOSITORY"],
         "run_id": os.environ["GITHUB_RUN_ID"],
         "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-        "workflow": origin[0],
-        "event": origin[1],
+        "workflow": origin[0] if origin else None,
+        "event": origin[1] if origin else None,
     }
     if source_run is not None:
         if (
@@ -544,6 +554,40 @@ def verify_bundle(
             raise ValueError("Expected an immutable image ID")
 
 
+def pair(root, version, revision, app, mcp, source_run, origin, *, assemble=False):
+    from platforms import ARCHES, ROLES, inspect_native
+
+    if not assemble:
+        verify_checksums(root)
+    result = {"schema_version": 3, "images": {}}
+    operator = f"Voxriva-{version}-operator.tar.gz"
+    for arch in ARCHES:
+        folder = root / arch
+        verify_checksums(folder)
+        data = json.loads((folder / "release.json").read_text())
+        validate_native(data, version, revision, app, mcp, source_run, origin, f"linux/{arch}")
+        inspect_native(folder, data, arch)
+        for key in ("source", "version", "revision", "run_id", "run_attempt", "workflow",
+                    "event", "security_policy", "publication_requested"):
+            if result.setdefault(key, data[key]) != data[key]:
+                raise ValueError(f"Native candidates disagree on {key}")
+        for role in ROLES:
+            image = data["images"][role]
+            record = result["images"].setdefault(role, {"reference": image["reference"], "platforms": {}})
+            record["platforms"][arch] = {
+                "image_id": image["image_id"], "archive": f"{arch}/{image['archive']}",
+            }
+        for file in (operator, "source-checks.json"):
+            if (folder / file).read_bytes() != (root / "amd64" / file).read_bytes():
+                raise ValueError(f"Native candidates disagree on {file}")
+    if assemble:
+        write_json(root / "release.json", result)
+        write_checksums(root)
+    elif json.loads((root / "release.json").read_text()) != result:
+        raise ValueError("Combined candidate does not match both native builds")
+    return result
+
+
 def create_github_release(
     root: Path, evidence: Path, notes: Path, version: str, revision: str,
     app: str, mcp: str, source_run: dict[str, str] | None = None,
@@ -556,7 +600,7 @@ def create_github_release(
 
     if os.environ.get("GITHUB_REF") != f"refs/tags/v{version}":
         raise ValueError("GitHub release publication requires the matching version tag")
-    verify_bundle(root, version, revision, app, mcp, source_run)
+    pair(root, version, revision, app, mcp, source_run, None)
     data = json.loads((root / "release.json").read_text())
     published = json.loads(evidence.read_text())
     expected_candidate = {key: data[key] for key in ("source", "run_id", "run_attempt")}
@@ -574,11 +618,17 @@ def create_github_release(
         record = published["images"][role]
         if (
             record["reference"] != data["images"][role]["reference"]
-            or record["image_id"] != data["images"][role]["image_id"]
+            or set(record["platforms"]) != {"amd64", "arm64"}
+            or any(
+                native["image_id"] != data["images"][role]["platforms"][arch]["image_id"]
+                or not re.fullmatch(r"sha256:[a-f0-9]{64}", native["manifest_digest"])
+                for arch, native in record["platforms"].items()
+            )
+            or len({item["manifest_digest"] for item in record["platforms"].values()}) != 2
             or not re.fullmatch(r"sha256:[a-f0-9]{64}", record["manifest_digest"])
         ):
             raise ValueError("Published digest evidence differs from the verified candidate images")
-    operator = root / f"Voxriva-{version}-operator.tar.gz"
+    operator = root / "amd64" / f"Voxriva-{version}-operator.tar.gz"
     if not operator.is_file():
         raise ValueError("The tested operator bundle is missing from the candidate")
     repository = os.environ["GITHUB_REPOSITORY"]
@@ -605,7 +655,7 @@ def create_github_release(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", choices=["detect-version", "preflight", "candidate", "download", "github-release", "notices", "source", "bind", "index", "verify", "summary"]
+        "command", choices=["pair", "detect-version", "preflight", "candidate", "download", "github-release", "notices", "source", "bind", "index", "verify", "summary"]
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument("--junit", type=Path)
@@ -629,7 +679,10 @@ def main() -> None:
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--notes", type=Path)
     args = parser.parse_args()
-    if args.command == "detect-version":
+    if args.command == "pair":
+        pair(args.root, args.version, args.revision, args.application_package,
+             args.mcp_package, None, current_candidate_origin(), assemble=True)
+    elif args.command == "detect-version":
         version = changed_release_version(args.root, args.previous_revision)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
             stream.write(f"version={version}\n")
@@ -664,7 +717,9 @@ def main() -> None:
         else:
             bundle_args = (args.root, args.version, args.revision, args.application_package, args.mcp_package)
             if candidate:
-                verify_bundle(*bundle_args, candidate)
+                from platforms import load_images
+                data = pair(*bundle_args, candidate, None)
+                load_images(args.root, data["images"], args.version, args.revision)
             else:
                 verify_bundle(*bundle_args, origin=current_candidate_origin())
     elif args.command == "source":

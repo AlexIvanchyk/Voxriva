@@ -15,6 +15,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/release_metadata.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import registry  # noqa: E402
 spec = importlib.util.spec_from_file_location("candidate_metadata", SCRIPT)
 metadata = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metadata)
@@ -46,7 +48,7 @@ class CandidateReuseTests(unittest.TestCase):
             "run_started_at": (now - timedelta(hours=1)).isoformat(),
         }
         self.jobs = [
-            {"name": ("checks / " if name not in {"preflight", "package"} else "") + name,
+            {"name": ("checks / " if name not in {"preflight", "package", "native (arm64)", "native (amd64)"} else "") + name,
              "status": "completed", "conclusion": "success"}
             for name in sorted(metadata.REQUIRED_CANDIDATE_JOBS)
         ] + [
@@ -127,7 +129,7 @@ class CandidateReuseTests(unittest.TestCase):
         for name, conclusion in (
             ("trivy", "skipped"), ("e2e (cloud)", "failure"), ("e2e (chromium-1)", "cancelled"),
             ("e2e (chromium-2)", "skipped"), ("e2e-images (mcp)", "failure"),
-            ("package", "skipped"), ("publish", "success"),
+            ("package", "skipped"), ("native (arm64)", "failure"), ("native (amd64)", "skipped"), ("publish", "success"),
         ):
             self.jobs = copy.deepcopy(baseline)
             next(job for job in self.jobs if job["name"].rsplit(" / ", 1)[-1] == name)["conclusion"] = conclusion
@@ -298,16 +300,24 @@ class PartialPublicationTests(unittest.TestCase):
                 "APPLICATION_PACKAGE": "example/app", "MCP_PACKAGE": "example/mcp",
                 "GITHUB_RUN_ID": "999", "GITHUB_RUN_ATTEMPT": "1",
             }
-            responses = [(404, None), (404, None), (200, "sha256:" + "d" * 64)]
             failure = subprocess.CalledProcessError(1, ["docker", "push"])
-            with patch.dict(os.environ, environment), patch.object(publish, "registry_head", side_effect=responses), patch.object(
-                publish.subprocess, "run", side_effect=[None, failure]
-            ), self.assertRaises(subprocess.CalledProcessError):
-                publish.main()
+            children = [
+                {"platform": {"os": "linux", "architecture": arch}, "digest": registry.digest(arch.encode())}
+                for arch in ("amd64", "arm64")
+            ]
+            payload = registry.index(children)
+            for record in images.values():
+                record["platforms"] = {arch: {"image_id": IMAGE_ID} for arch in ("amd64", "arm64")}
+            data = json.loads((root / "release.json").read_text())
+            data["images"] = images
+            with patch.dict(os.environ, environment), patch.object(publish, "registry_head", return_value=(404, None)), patch.object(
+                publish, "prepare", return_value=payload
+            ), patch.object(registry, "request", side_effect=[None, payload, b"amd64", b"arm64", failure]), self.assertRaises(subprocess.CalledProcessError):
+                publish.publish(data)
             evidence = json.loads((root / "published-digests.json").read_text())
             self.assertFalse(evidence["complete"])
             self.assertEqual(set(evidence["images"]), {"application"})
-            self.assertEqual(evidence["images"]["application"]["image_id"], IMAGE_ID)
+            self.assertEqual(evidence["images"]["application"]["platforms"]["arm64"]["image_id"], IMAGE_ID)
             self.assertEqual(evidence["candidate"]["run_id"], "123")
             self.assertEqual(evidence["publisher"]["run_id"], "999")
 
@@ -316,21 +326,24 @@ class GitHubReleaseTests(unittest.TestCase):
     def test_release_needs_complete_matching_digests_and_only_uploads_selected_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            operator = root / "Voxriva-0.1.1-operator.tar.gz"
+            (root / "amd64").mkdir()
+            operator = root / "amd64" / "Voxriva-0.1.1-operator.tar.gz"
             operator.write_bytes(b"exact tested operator")
             notes = root / "notes.md"
             notes.write_text("Source release notes")
             data = {
                 "source": "example/source", "run_id": "123", "run_attempt": "2",
                 "version": "0.1.1", "revision": REVISION,
-                "images": {role: {"reference": f"ghcr.io/example/{role}:0.1.1", "image_id": IMAGE_ID} for role in ("application", "mcp")},
+                "images": {role: {"reference": f"ghcr.io/example/{role}:0.1.1", "platforms": {arch: {"image_id": IMAGE_ID} for arch in ("amd64", "arm64")}} for role in ("application", "mcp")},
             }
             metadata.write_json(root / "release.json", data)
             published = {
                 "version": "0.1.1", "revision": REVISION, "complete": True,
                 "candidate": {key: data[key] for key in ("source", "run_id", "run_attempt")},
                 "publisher": {"run_id": "999", "run_attempt": "1"},
-                "images": {role: {**record, "manifest_digest": "sha256:" + "d" * 64} for role, record in data["images"].items()},
+                "images": {role: {**record, "manifest_digest": "sha256:" + "d" * 64,
+                                   "platforms": {arch: {"image_id": IMAGE_ID, "manifest_digest": registry.digest(arch.encode())}
+                                                 for arch in ("amd64", "arm64")}} for role, record in data["images"].items()},
             }
             evidence = root / "published-digests.json"
             helper = SimpleNamespace(
@@ -351,7 +364,7 @@ class GitHubReleaseTests(unittest.TestCase):
                 checksum_file = next(Path(name) for name in command[-4:] if name.endswith("OPERATOR-SHA256SUMS"))
                 self.assertEqual(checksum_file.read_text(), f"{metadata.digest(operator)}  {operator.name}\n")
 
-            with patch.dict(os.environ, environment), patch.dict(sys.modules, {"source_release": helper}), patch.object(metadata, "verify_bundle"), patch.object(metadata.subprocess, "run", side_effect=release) as publish_command:
+            with patch.dict(os.environ, environment), patch.dict(sys.modules, {"source_release": helper}), patch.object(metadata, "pair"), patch.object(metadata.subprocess, "run", side_effect=release) as publish_command:
                 for changes in ({"complete": False}, {"publisher": {"run_id": "998", "run_attempt": "1"}}):
                     metadata.write_json(evidence, {**published, **changes})
                     with self.assertRaises(ValueError):

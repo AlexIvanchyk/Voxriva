@@ -1,0 +1,43 @@
+name: Assemble release candidate
+description: Validate the native pair and retain one checksummed release candidate
+inputs:
+  version:
+    description: Version without v
+    required: true
+  application_package:
+    description: GHCR application namespace and package
+    required: true
+  mcp_package:
+    description: GHCR MCP namespace and package
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: native-X64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/amd64
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: native-ARM64-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/arm64
+    - name: Require matching native candidates and operator bundles
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        APPLICATION_PACKAGE: ${{ inputs.application_package }}
+        MCP_PACKAGE: ${{ inputs.mcp_package }}
+      run: |
+        python .github/scripts/release_metadata.py pair --version "$RELEASE_VERSION" \
+          --root "$RUNNER_TEMP/candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    - name: Retain versioned images, SDK wheel, metadata and checksums
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: release-${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/
+        if-no-files-found: error
+        retention-days: 14
+        compression-level: 0

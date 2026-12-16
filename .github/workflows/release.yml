@@ -79,15 +79,40 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
-  package:
+  native:
+    name: native (${{ matrix.arch }})
     needs: checks
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      DOCKER_DEFAULT_PLATFORM: linux/${{ matrix.arch }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/package-release
+        with:
+          version: ${{ inputs.version }}
+          application_package: ${{ inputs.application_package }}
+          mcp_package: ${{ inputs.mcp_package }}
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/assemble-release
         with:
           version: ${{ inputs.version }}
           application_package: ${{ inputs.application_package }}
@@ -136,19 +161,6 @@ jobs:
           python .github/scripts/release_metadata.py preflight --root . --version "$RELEASE_VERSION"
           python .github/scripts/release_metadata.py verify --root "$RELEASE_OUTPUT" --version "$RELEASE_VERSION" \
             --candidate-run-id "$CANDIDATE_RUN_ID" --candidate-run-attempt "$CANDIDATE_RUN_ATTEMPT" --artifact-id "$CANDIDATE_ARTIFACT_ID"
-          docker load --input "$RELEASE_OUTPUT/application/voxriva-image.tar"
-          docker load --input "$RELEASE_OUTPUT/mcp/voxriva-mcp-image.tar"
-          python - <<'PY'
-          import json, os, pathlib, subprocess
-          data = json.loads((pathlib.Path(os.environ['RELEASE_OUTPUT']) / 'release.json').read_text())
-          for record in data['images'].values():
-              image = json.loads(subprocess.check_output(['docker', 'image', 'inspect', record['image_id']]))[0]
-              assert image['Id'] == record['image_id']
-              assert image['Config']['Labels']['org.opencontainers.image.revision'] == data['revision']
-              assert image['Config']['Labels']['org.opencontainers.image.version'] == data['version']
-              assert image['Os'] == 'linux' and image['Architecture'] == 'amd64'
-              subprocess.run(['docker', 'tag', record['image_id'], record['reference']], check=True)
-          PY
       - name: Confirm the live GitHub tag still points to the tested commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -45,13 +45,12 @@ runs:
         RELEASE_VERSION: ${{ inputs.version }}
         APPLICATION_PACKAGE: ${{ inputs.application_package }}
         MCP_PACKAGE: ${{ inputs.mcp_package }}
-        DOCKER_DEFAULT_PLATFORM: linux/amd64
       run: bash .github/scripts/build-candidate.sh "$RELEASE_VERSION" "$GITHUB_SHA" "$RELEASE_OUTPUT"
     - name: Retain versioned images, SDK wheel, metadata and checksums
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
       with:
-        name: release-${{ inputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        name: native-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}/
         if-no-files-found: error
-        retention-days: 14
+        retention-days: 2
         compression-level: 0

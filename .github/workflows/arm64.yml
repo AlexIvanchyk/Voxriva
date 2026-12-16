@@ -52,7 +52,7 @@ jobs:
           cd "$RUNNER_TEMP"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15863172861/zip" > checks.zip
           echo "df7367e6cd23d33c66fe44e555589fdddfcb04d80e98bf512760a7e0358b4efd  checks.zip" | sha256sum -c -
-          unzip -p checks.zip source-checks.json > source-checks.json
+          unzip checks.zip source-checks.json
       - name: Prepare the unmodified application and native packaging tools
         run: |
           cp .github/scripts/{build-candidate.sh,release_metadata.py,operator_bundle.py,test-operator-candidate.sh} source/.github/scripts/
