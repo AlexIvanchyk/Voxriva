@@ -44,3 +44,7 @@ frontend/playwright.config.ts
 **/*.sqlite3-journal
 release
 output
+
+# Local workspace and uploaded handoff archives
+.run
+attachments

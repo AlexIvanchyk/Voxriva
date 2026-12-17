@@ -1,3 +1,4 @@
+import { EmailSettingsPage } from "../features/dashboardMail/emailSettings";
 import { Alert, Skeleton, Typography } from "antd";
 import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
@@ -20,6 +21,7 @@ export function DashboardRoutes({ session }: { session: Session }) {
   const platformAdmin = session.account.platform_admin;
   const { pathname } = useLocation();
   return <Suspense fallback={<Skeleton active />}><Routes key={pathname}>
+          <Route path="/settings/email" element={<EmailSettingsPage session={session} />} />
           <Route path="/account/security" element={<SecurityPage session={session} />} />
           <Route path="/" element={<Overview platformAdmin={platformAdmin} />} />
           <Route path="/system/health" element={platformAdmin ? <SystemHealth /> : (

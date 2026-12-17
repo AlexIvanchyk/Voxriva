@@ -12,6 +12,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from backend.app.features.notifications.delivery import consume, publish_once
+from backend.app.features.notifications.invitation_worker import (
+    consume_invitation,
+    publish_queued,
+)
 from backend.app.features.notifications.recovery import event_collector, reconcile
 from backend.app.features.providers.adapters.registry import discover
 from backend.app.infrastructure.broker import create_celery
@@ -24,13 +28,20 @@ settings = Settings()
 celery_app = create_celery(settings)
 
 
-async def process(identifier: str) -> None:
+async def process(identifier: str, invitation: bool = False) -> None:
     if not settings.database_url:
         raise RuntimeError("Delivery database is not configured")
     engine = create_async_engine(
         settings.database_url, poolclass=NullPool, hide_parameters=True
     )
     try:
+        if invitation:
+            await consume_invitation(
+                async_sessionmaker(engine, expire_on_commit=False),
+                settings,
+                UUID(identifier),
+            )
+            return
         await consume(
             async_sessionmaker(engine, expire_on_commit=False),
             settings,
@@ -50,6 +61,16 @@ def deliver(identifier: str) -> None:
 
 celery_app.task(name="voxriva.send_email")(deliver)
 celery_app.task(name="voxriva.send_push")(deliver)
+
+
+def send_invitation(identifier: str) -> None:
+    try:
+        asyncio.run(process(identifier, True))
+    except Exception:
+        raise RuntimeError("Invitation state could not be saved") from None
+
+
+celery_app.task(name="voxriva.send_invitation")(send_invitation)
 
 
 async def relay() -> None:
@@ -75,6 +96,15 @@ async def relay() -> None:
             retry=False,
         )
 
+    async def publish_invitation(identifier: str) -> None:
+        await asyncio.to_thread(
+            celery_app.send_task,
+            "voxriva.send_invitation",
+            args=[identifier],
+            queue="email",
+            retry=False,
+        )
+
     event_stop = threading.Event()
     collector = threading.Thread(
         target=event_collector,
@@ -86,6 +116,7 @@ async def relay() -> None:
         while not stopping.is_set():
             try:
                 await reconcile(factory, settings)
+                await publish_queued(factory, publish_invitation)
                 for _ in range(50):
                     if stopping.is_set() or not await publish_once(factory, publish):
                         break

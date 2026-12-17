@@ -12,6 +12,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from backend.app.features.notifications.mail_models import (
+    EmailDefaults as EmailDefaults,
+)
+from backend.app.features.notifications.mail_models import (
+    InvitationDelivery as InvitationDelivery,
+)
 from backend.app.infrastructure.database import Base, utcnow
 
 

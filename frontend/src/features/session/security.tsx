@@ -1,7 +1,7 @@
-import { Alert, Button, Form, Input, QRCode, Space, Spin, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { Alert, Button, Collapse, Divider, Form, Input, QRCode, Space, Spin, Typography } from "antd";
+import { useContext, useEffect, useState } from "react";
 import { apiRequest, errorMessage } from "../../shared/api/client";
-import { authenticatedRequest, type Session } from "./session";
+import { authenticatedRequest, SessionUpdate, type Session } from "./session";
 
 type Setup = { secret: string; uri: string };
 export type Challenge = { mfa_required: true; challenge: string; expires_in: number; enrollment_required: boolean };
@@ -102,10 +102,19 @@ export function SecurityPage({ session }: { session: Session }) {
     <Typography.Paragraph>Protect your account with an authenticator app. Keep recovery codes offline in case you lose your device.</Typography.Paragraph>
     {error && <Alert type="error" showIcon message={error} />}
     {!status ? (error ? <Button onClick={() => { setError(""); void load().catch(e => setError(errorMessage(e))); }}>Retry security settings</Button> : <Spin aria-label="Loading security settings" />) : codes ? <RecoveryCodes codes={codes} done={() => setCodes(undefined)} /> : <>
+      {!setup && <>
+        <Collapse items={[{
+          key: "password",
+          label: "Change password",
+          children: <PasswordForm session={session} enabled={status.enabled} disabled={pending} onPending={setPending} onSuccess={() => { form.resetFields(); setError(""); }} />,
+        }]} />
+        <Divider />
+      </>}
+      <Typography.Title level={2}>Multi-factor authentication</Typography.Title>
       <Alert showIcon type={status.enabled ? "success" : "info"} message={status.enabled ? "Multi-factor authentication is enabled" : "Multi-factor authentication is not enabled"} description={status.enabled ? `${status.recovery_codes_remaining} recovery codes remaining. ${status.policy === "required" ? "Your installation requires MFA." : ""}` : "Use Google Authenticator or any compatible TOTP app."} />
       {setup && <SetupInstructions setup={setup} />}
       {status.enabled && <Typography.Paragraph>To regenerate recovery codes, enter your password and a fresh authenticator code or unused recovery code. Regeneration replaces all old recovery codes. Replacing an authenticator keeps the current device active until you confirm the new device, then replaces all recovery codes. Authenticator codes are one-time; after signing in, wait for the next code. Other dashboard sessions are signed out after security changes.</Typography.Paragraph>}
-      <Form form={form} layout="vertical" onFinish={submit} requiredMark={false}>
+      <Form name="factor" form={form} layout="vertical" onFinish={submit} requiredMark={false}>
         {!setup && <Form.Item name="password" label="Current password" rules={[{ required: true }]}><Input.Password autoComplete="current-password" maxLength={256} /></Form.Item>}
         {(setup || status.enabled) && <Form.Item name="code" label={setup ? "Authenticator code" : "Authenticator or recovery code"} rules={[{ required: true }]}><Input autoComplete="one-time-code" maxLength={64} /></Form.Item>}
         <Space wrap><Button type="primary" htmlType="submit" loading={pending}>{setup ? (status.enabled ? "Confirm new authenticator" : "Confirm and enable MFA") : status.enabled ? "Regenerate recovery codes" : "Set up authenticator"}</Button>
@@ -117,4 +126,63 @@ export function SecurityPage({ session }: { session: Session }) {
       <Typography.Paragraph type="secondary">To replace an authenticator, enter your current password and authenticator or recovery code, then choose Replace authenticator. If your device and all recovery codes are lost, contact the installation operator.</Typography.Paragraph>
     </>}
   </section>;
+}
+
+function PasswordForm({ session, enabled, disabled, onPending, onSuccess }: {
+  session: Session;
+  enabled: boolean;
+  disabled: boolean;
+  onPending: (busy: boolean) => void;
+  onSuccess: () => void;
+}) {
+  const updateSession = useContext(SessionUpdate);
+  const [form] = Form.useForm();
+  const [feedback, setFeedback] = useState<{ type: "error" | "success"; message: string }>();
+  async function submit({ current_password, new_password, code }: { current_password: string; new_password: string; code?: string }) {
+    onPending(true);
+    setFeedback(undefined);
+    try {
+      const fresh = await authenticatedRequest<Session>(session, "/auth/change-password", "POST", {
+        current_password, new_password, code: code?.trim() ?? "",
+      });
+      form.resetFields();
+      onSuccess();
+      updateSession(fresh);
+      setFeedback({ type: "success", message: "Password changed. Your other sessions have been signed out." });
+    } catch (error) {
+      setFeedback({ type: "error", message: errorMessage(error) });
+    } finally {
+      onPending(false);
+    }
+  }
+  return <>
+    <Typography.Paragraph>Use 12–256 characters. Changing your password signs you out on other devices.</Typography.Paragraph>
+    {feedback && <Alert showIcon {...feedback} />}
+    <Form name="password" form={form} layout="vertical" requiredMark={false} onFinish={submit} disabled={disabled}>
+      <input hidden readOnly autoComplete="username" value={session.account.email} />
+      <Form.Item name="current_password" label="Current password" rules={[{ required: true }]}>
+        <Input.Password autoComplete="current-password" maxLength={256} />
+      </Form.Item>
+      <Form.Item name="new_password" label="New password" dependencies={["current_password"]} rules={[
+        { required: true, min: 12, max: 256 },
+        ({ getFieldValue }) => ({ async validator(_, value) {
+          if (value && value === getFieldValue("current_password")) throw new Error("Choose a different new password.");
+        } }),
+      ]}>
+        <Input.Password autoComplete="new-password" />
+      </Form.Item>
+      <Form.Item name="confirmation" label="Confirm new password" dependencies={["new_password"]} rules={[
+        { required: true },
+        ({ getFieldValue }) => ({ async validator(_, value) {
+          if (value && value !== getFieldValue("new_password")) throw new Error("The new passwords do not match.");
+        } }),
+      ]}>
+        <Input.Password autoComplete="new-password" />
+      </Form.Item>
+      {enabled && <Form.Item name="code" label="Authenticator or recovery code" rules={[{ required: true }]}>
+        <Input autoComplete="one-time-code" maxLength={64} />
+      </Form.Item>}
+      <Button type="primary" htmlType="submit" loading={disabled}>Save new password</Button>
+    </Form>
+  </>;
 }

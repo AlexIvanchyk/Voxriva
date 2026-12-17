@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 PushToken = Annotated[
     str,
     StringConstraints(
-        min_length=16, max_length=4096, pattern=r"^[A-Za-z0-9:._%~+=-]+$"
+        min_length=16, max_length=4096, pattern=r"^(?:[A-Za-z0-9:._%~+=-]+|Expo(?:nent)?PushToken\[[A-Za-z0-9_-]+\])$"
     ),
 ]
 

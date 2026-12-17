@@ -3,7 +3,18 @@ import re
 from importlib.metadata import entry_points
 from typing import Any
 
+from backend.app.features.providers.adapters.cloud_mail import (
+    AzureProvider,
+    GmailProvider,
+    GraphProvider,
+)
 from backend.app.features.providers.adapters.fcm import FCMProvider
+from backend.app.features.providers.adapters.mail_api import MAIL_PROVIDERS
+from backend.app.features.providers.adapters.mobile_push import (
+    AppleProvider,
+    ExpoProvider,
+    OneSignalProvider,
+)
 from backend.app.features.providers.adapters.ses import SESProvider
 from backend.app.features.providers.adapters.smtp import SMTPProvider
 from backend.app.shared.provider_contract import BaseProvider
@@ -16,6 +27,13 @@ def discover() -> dict[str, type[BaseProvider]]:
         SMTPProvider,
         SESProvider,
         FCMProvider,
+        *MAIL_PROVIDERS,
+        GraphProvider,
+        GmailProvider,
+        AzureProvider,
+        AppleProvider,
+        ExpoProvider,
+        OneSignalProvider,
         *(entry.load() for entry in entry_points(group=ENTRY_POINT_GROUP)),
     ]
     result: dict[str, type[BaseProvider]] = {}

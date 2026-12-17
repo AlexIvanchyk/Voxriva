@@ -1,9 +1,10 @@
 import { LockOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, Spin, Typography } from "antd";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, apiRequest, errorMessage } from "../../shared/api/client";
+import { InvitationPage } from "./invitation";
 import { SecondFactor, type Challenge } from "./security";
 import { BrandLogo } from "../../shared/ui/BrandLogo";
 
@@ -22,7 +23,7 @@ export function authenticatedRequest<T>(session: Session, path: string, method: 
   });
 }
 
-function SignIn({ onSignIn }: { onSignIn: (session: Session) => void }) {
+export function SignIn({ onSignIn, email, notice }: { onSignIn: (session: Session) => void; email?: string; notice?: string }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [challenge, setChallenge] = useState<Challenge>();
@@ -51,10 +52,11 @@ function SignIn({ onSignIn }: { onSignIn: (session: Session) => void }) {
         <div className="sign-in-brand"><BrandLogo /></div>
         {challenge ? <SecondFactor challenge={challenge} onSignIn={onSignIn} restart={() => { setChallenge(undefined); setError(""); }} /> : <>
         <Title level={1}>Sign in</Title>
+        {notice && <Alert type="info" showIcon message={notice} />}
         {error && <Alert type="error" showIcon message={error} />}
-        <Form layout="vertical" onFinish={submit} requiredMark={false}>
+        <Form initialValues={{ email }} layout="vertical" onFinish={submit} requiredMark={false}>
           <Form.Item name="email" label="Email" rules={[{ required: true, type: "email" }]}>
-            <Input type="email" autoComplete="username" maxLength={254} />
+            <Input readOnly={!!email} type="email" autoComplete="username" maxLength={254} />
           </Form.Item>
           <Form.Item name="password" label="Password" rules={[{ required: true }]}>
             <Input.Password autoComplete="current-password" maxLength={256} />
@@ -66,6 +68,8 @@ function SignIn({ onSignIn }: { onSignIn: (session: Session) => void }) {
     </main>
   );
 }
+
+export const SessionUpdate = createContext<(session: Session) => void>(() => {});
 
 export function SessionGate({ children }: {
   children: (session: Session, signOut: () => Promise<void>) => ReactNode;
@@ -97,6 +101,9 @@ export function SessionGate({ children }: {
     };
   }, [attempt]);
 
+  if (location.pathname === "/accept-invitation") {
+    return <InvitationPage session={session} update={setSession} sessionError={error} retry={() => { setError(""); setAttempt(attempt + 1); }} />;
+  }
   if (error) {
     return <main className="sign-in-page"><div className="sign-in-card">
       <Alert type="error" showIcon message={error} />
@@ -114,8 +121,8 @@ export function SessionGate({ children }: {
     }} />;
   }
   if (location.pathname === "/sign-in") return <Navigate to={destination} replace />;
-  return children(session, async () => {
+  return <SessionUpdate.Provider value={setSession}>{children(session, async () => {
     await authenticatedRequest(session, "/auth/logout", "POST");
     setSession(null);
-  });
+  })}</SessionUpdate.Provider>;
 }

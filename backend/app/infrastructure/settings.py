@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="VOXRIVA_")
 
-    version: str = "0.4.0"
+    version: str = "0.5.0"
     database_url: str | None = Field(default=None, repr=False)
     database_url_file: Path | None = None
     metrics_token_file: Path | None = None
@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     snapshot_path: Path | None = None
     snapshot_max_age: PositiveFloat = 12
 
+    public_url: str | None = None
     secure_session_cookie: bool = True
     session_hours: PositiveInt = 8
     mfa_policy: Literal["optional", "required"] = "optional"

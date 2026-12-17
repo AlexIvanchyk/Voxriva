@@ -21,6 +21,7 @@ from backend.app.features.identity.schemas import (
     Credentials,
     MFAChallengeView,
     NewAccount,
+    PasswordChange,
     Principal,
     SessionView,
 )
@@ -145,6 +146,9 @@ async def login(
     from backend.app.features.identity.models import MFAChallenge
 
     account, state = await mfa.locked(db, account.id)
+    # A password change may have committed while scrypt ran outside the lock.
+    if not hmac.compare_digest(account.password_hash, encoded):
+        raise ApplicationError(401, "Incorrect email or password")
     if KEY_FORMAT.fullmatch(previous):
         await db.execute(
             delete(DashboardSession).where(
@@ -205,3 +209,30 @@ async def logout(db: AsyncSession, principal: Principal) -> None:
         )
     )
     await db.commit()
+
+
+async def change_password(
+    db: AsyncSession, principal: Principal, payload: PasswordChange, settings: Settings
+) -> tuple[SessionView, str, int]:
+    from backend.app.features.identity import mfa
+
+    if payload.new_password == payload.current_password:
+        raise ApplicationError(422, "Choose a different new password")
+    account, state = await mfa.locked(db, principal.account.id)
+    session = await db.get(DashboardSession, digest(principal.token))
+    if session is None or mfa.aware(session.expires_at) <= utcnow():
+        raise ApplicationError(401, "Sign in required")
+    try:
+        await mfa.reauthenticate(
+            db, account, state, payload.current_password, payload.code, settings
+        )
+    except ApplicationError as error:
+        if error.status_code != 401:
+            raise
+        raise ApplicationError(403, "Invalid password or verification code") from None
+    account.password_hash = await hash_password(payload.new_password)
+    state.failures = 0
+    state.setup_expires_at = None
+    await mfa.invalidate(db, account)
+    audit(db, account.id, "account.change_password", account.id)
+    return await issue_session(db, account, settings)

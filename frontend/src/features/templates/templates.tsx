@@ -1,6 +1,6 @@
 import { QueryContent } from "../../shared/ui/QueryContent";
 import { FileTextOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Form, Input, Radio, Select, Skeleton, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Empty, Form, Input, Modal, Radio, Select, Skeleton, Space, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { errorMessage, useRecords } from "../../shared/api/client";
@@ -26,6 +26,8 @@ export function TemplatesPage({ session }: { session: Session }) {
   const query = useRecords<Template[]>("/templates");
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [original, setOriginal] = useState(false);
+  const [customizing, setCustomizing] = useState(false);
   const [search, setSearch] = useState("");
   const filter = params.get("project") ?? undefined;
   const setFilter = (id: string | undefined) => { const next = new URLSearchParams(params); if (id) next.set("project", id); else next.delete("project"); setParams(next); };
@@ -40,6 +42,23 @@ export function TemplatesPage({ session }: { session: Session }) {
     <div className="directory-toolbar member-filters"><Input aria-label="Search templates" prefix={<SearchOutlined aria-hidden="true" />} placeholder="Search templates" value={search} onChange={(e) => setSearch(e.target.value)} allowClear />
       <Select aria-label="Filter templates by project" placeholder="All connected projects" value={filter} onChange={setFilter} allowClear options={workspace.projects.map((item) => ({ value: item.id, label: item.name }))} /></div>
     
+    {("voxriva invitation".includes(search.toLowerCase())) && <div className="template-connections">
+      <div><strong>Voxriva invitation</strong> <Tag>Built-in</Tag>
+        <p>English · Customize a copy, then publish it and choose the version in Email settings.</p></div>
+      <Space><Button onClick={() => setOriginal(true)}>View original</Button>
+        {editable && <Button onClick={() => setCustomizing(true)}>Customize</Button>}</Space>
+    </div>}
+    {original && <OriginalInvitation close={() => setOriginal(false)} />}
+    {customizing && <Editor<{ name: string; project_id: string }> title="Customize Voxriva invitation"
+      description="Create an editable copy with fictional test data. The original stays available." submitLabel="Create copy"
+      close={() => setCustomizing(false)} initial={{ name: "Voxriva invitation", project_id: options.find(option => option.value === filter)?.value ?? (options.length === 1 ? options[0].value : undefined) }}
+      submit={async values => {
+        const copy = await authenticatedRequest<Template>(session, "/email-settings/customize", "POST", { ...values, project_id: values.project_id === "installation" ? null : values.project_id });
+        navigate(`/templates/${copy.id}`);
+      }}>
+      <Form.Item label="Template name" name="name" rules={[{ required: true, whitespace: true, max: 100 }]}><Input /></Form.Item>
+      <Form.Item label="Project" name="project_id" rules={[{ required: true }]}><Select options={session.account.platform_admin ? [...options, { value: "installation", label: "Installation" }] : options} /></Form.Item>
+    </Editor>}
     <QueryContent query={query}><Table<Template> className="directory-table" rowKey="id" loading={query.isPending} dataSource={rows} pagination={rows.length > 20 ? { pageSize: 20 } : false}
       scroll={{ x: 700 }} locale={{ emptyText: <Empty description={search || filter ? "No matching templates" : "No templates yet"} /> }} columns={[
         { title: "Template", key: "name", render: (_, item) => <div className="member-identity"><span className="directory-icon"><FileTextOutlined aria-hidden="true" /></span><div>
@@ -111,4 +130,16 @@ export function TemplateEditorPage({ session }: { session: Session }) {
         const next = new URLSearchParams(params); next.set("branch", id); next.delete("locale"); next.delete("tab"); setParams(next); setDirty(false); return true;
       }} renderDraft={(active) => <DraftEditor active={active} onTargetChange={(value) => setSelection({ branch: item.branch_id, target: value })} key={item.branch_id} item={item} session={session} editable={item.editable} path={path} onDirty={setDirty} onSaved={query.refetch} />} /></>}
   </div>;
+}
+
+function OriginalInvitation({ close }: { close: () => void }) {
+  const query = useRecords<Draft>("/email-settings/builtin");
+  const draft = query.data?.data;
+  return <Modal open onCancel={close} title="Voxriva invitation" footer={null} width={680}>
+    <QueryContent query={query}>
+      {draft && [["Subject", draft.subject], ["HTML", draft.html], ["Plain text", draft.text], ["Test data", JSON.stringify(draft.preview_context, null, 2)]].map(([label, content]) =>
+        <div key={label}><Typography.Title level={5}>{label}</Typography.Title>
+          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{content}</pre></div>)}
+    </QueryContent>
+  </Modal>;
 }

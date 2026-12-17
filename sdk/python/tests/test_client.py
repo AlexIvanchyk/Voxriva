@@ -179,15 +179,16 @@ def test_exhausted_transport_and_malformed_acceptance_preserve_send_key(asynchro
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
-def test_validation_is_read_only_and_push_target_does_not_become_recipient(asynchronous):
+@pytest.mark.parametrize("device", ["synthetic-device-token", "ExpoPushToken[abc1234]", "a" * 64, "01234567-1234-1234-1234-123456789abc"])
+def test_validation_is_read_only_and_push_target_does_not_become_recipient(asynchronous, device):
     def handle(request):
         assert request.url.path.endswith("/notifications/validate") and "Idempotency-Key" not in request.headers
         body = json.loads(request.content)
-        assert body["device_token"] == "synthetic-device-token" and "recipient" not in body
+        assert body["device_token"] == device and "recipient" not in body
         return httpx.Response(200, json={"valid": True, "project_id": str(uuid4()), "environment_id": str(uuid4()), "channel": "push", "locale": "uk", "resolved_locale": "en", "fallback_used": True, "template_version_id": str(uuid4()), "provider_revision_id": str(uuid4())})
     async def check():
         async with client_for(handle, asynchronous) as client:
-            result = await invoke(client, "validate", "welcome", device_token="synthetic-device-token", locale="uk")
+            result = await invoke(client, "validate", "welcome", device_token=device, locale="uk")
             assert result.valid and result.fallback_used and result.channel == "push"
             with pytest.raises(InputError):
                 await invoke(client, "send", "welcome")

@@ -13,6 +13,7 @@ from backend.app.features.identity.schemas import (
     MFAEnrollment,
     MFAProof,
     MFAVerification,
+    PasswordChange,
     SessionView,
 )
 from backend.app.infrastructure.errors import ApplicationError
@@ -231,3 +232,21 @@ def throttle(request: Request, category: str, limit: int) -> None:
     limits[key] = (began, count + 1)
     if count >= limit:
         raise ApplicationError(429, "Too many sign-in attempts. Try again in a minute.")
+
+
+@auth.post("/change-password")
+async def change_password(
+    payload: PasswordChange,
+    request: Request,
+    response: Response,
+    db: Database,
+    principal: PrincipalDependency,
+) -> SessionView:
+    throttle(request, "change-password", 10)
+    settings = request.app.state.settings
+    async with request.app.state.password_slots:
+        view, token, duration = await service.change_password(
+            db, principal, payload, settings
+        )
+    session_cookie(response, settings, token, duration)
+    return view

@@ -22,6 +22,7 @@ services:
     <<: *application
     environment:
       <<: *application-env
+      VOXRIVA_PUBLIC_URL: "${VOXRIVA_PUBLIC_URL:-http://127.0.0.1:${VOXRIVA_PORT:-8080}}"
       VOXRIVA_MFA_POLICY: "${VOXRIVA_MFA_POLICY:-optional}"
       VOXRIVA_SECURE_SESSION_COOKIE: "false"
       VOXRIVA_REDIS_URL: redis://redis:6379/0

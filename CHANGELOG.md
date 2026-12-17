@@ -6,6 +6,15 @@ are recorded here. Releases remain prereleases; see
 
 ## Unreleased
 
+## 0.5.0 — prerelease candidate
+
+- Change your own password while preserving MFA and revoking other sessions.
+- Configure dashboard email defaults, send test drafts and invite project members using an English invitation or a published copy.
+- Add twelve email and three push integrations. Delivery API v1 accepts Expo tokens.
+- Apply `0015_dashboard_mail` with the matching API, relay, workers and MCP. Check the trusted public URL before inviting members.
+
+See the [0.5.0 release notes](docs/releases/0.5.0.md).
+
 ## 0.4.0 — prerelease
 
 - Installation administrators can grant the same role to existing members in the dashboard. Operators can create an administrator with `voxriva-admin --email EMAIL`.

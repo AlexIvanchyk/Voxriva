@@ -1,4 +1,4 @@
-import { ApiOutlined, BarsOutlined, CloudServerOutlined, DashboardOutlined, DeploymentUnitOutlined, FileTextOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, MenuOutlined, TeamOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { MailOutlined, ApiOutlined, BarsOutlined, CloudServerOutlined, DashboardOutlined, DeploymentUnitOutlined, FileTextOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LogoutOutlined, MenuOutlined, TeamOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { Button, Drawer, Layout, message } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
@@ -40,6 +40,7 @@ export function Dashboard({ session, signOut }: { session: Session; signOut: () 
         <NavLink to="/projects"><FolderOutlined aria-hidden="true" /> Projects</NavLink>
         <NavLink to="/environments"><GlobalOutlined aria-hidden="true" /> Environments</NavLink>
         <NavLink to="/members"><TeamOutlined aria-hidden="true" /> Members</NavLink>
+        <NavLink to="/settings/email"><MailOutlined aria-hidden="true" /> Email settings</NavLink>
         <NavLink to="/api-keys"><KeyOutlined aria-hidden="true" /> API keys</NavLink>
         {platformAdmin && <span className="nav-group-label">Installation</span>}
         {platformAdmin && <NavLink to="/system/health"><CloudServerOutlined aria-hidden="true" /> System Health</NavLink>}

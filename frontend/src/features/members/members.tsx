@@ -1,3 +1,4 @@
+import { Invitations } from "./invitations";
 import { QueryContent } from "../../shared/ui/QueryContent";
 import { PlusOutlined, SearchOutlined, UserAddOutlined, UserOutlined } from "@ant-design/icons";
 import { Alert, Avatar, Button, Empty, Form, Input, Select, Space, Table, Tag, Typography } from "antd";
@@ -62,6 +63,7 @@ function MemberDirectory({ session, projects, selected, projectFilter }: { sessi
         </Space> },
         { title: "Account created", key: "created", render: (_, member) => new Date(member.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) },
       ]} /></QueryContent>
+    {manageable.length > 0 && <Invitations projects={manageable} selected={selected} session={session} />}
     {promote && <Editor title="Grant installation admin" submitLabel="Grant access" close={() => setPromote(null)}
       submit={async () => {
         await authenticatedRequest(session, `/members/${promote.account_id}/installation-admin`, "PUT");
@@ -94,7 +96,7 @@ function MemberDirectory({ session, projects, selected, projectFilter }: { sessi
   </>;
 }
 
-function ProjectAccessFields({ projects, allowEmpty = false }: { projects: Project[]; allowEmpty?: boolean }) {
+export function ProjectAccessFields({ projects, allowEmpty = false }: { projects: Project[]; allowEmpty?: boolean }) {
   const form = Form.useFormInstance();
   const grants: { project_id?: string; role: Role }[] = Form.useWatch("projects", form) ?? [];
   return <Form.List name="projects" rules={[{ validator: async (_, values) => { if (!allowEmpty && !values?.length) throw new Error("Select at least one project"); } }]}>{(fields, { add, remove }, { errors }) => <>

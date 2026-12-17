@@ -12,7 +12,7 @@ vi.mock("../../shared/api/client", () => ({
     const member = { account_id: "member", display_name: "Demo Member", email: "member@example.test", projects: [
       { project_id: "p", project_name: "Example", role: "viewer" }
     ] };
-    return { data: { data: path === "/projects" ? [project] : [member] }, isPending: false, refetch: vi.fn() };
+    return { data: { data: path === "/projects" ? [project] : path === "/invitations" ? [] : [member] }, isPending: false, refetch: vi.fn() };
   },
 }));
 

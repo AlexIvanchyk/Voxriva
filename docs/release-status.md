@@ -1,6 +1,8 @@
 # Release status and compatibility
 
-The application, frontend and Python SDK source are version **0.4.0**. See the
+The application, frontend and bundled Python SDK in this source tree target **0.5.0**.
+Read the [candidate notes](releases/0.5.0.md) before upgrading. The links and digests
+below describe the published **0.4.0** prerelease. See the
 [0.4.0 prerelease notes](releases/0.4.0.md) for changes and upgrade steps.
 
 Both image packages use the same **0.4.0** tag on Linux AMD64 and ARM64.

@@ -174,6 +174,8 @@ class FCMProvider(BaseProvider):
     ) -> ProviderResult:
         if not isinstance(message, PushMessage):
             raise ProviderError("unsupported_channel", uncertain=False)
+        if "[" in message.token:
+            raise ProviderError("invalid_message", uncertain=False)
         config = FCMConfig.model_validate(self.config)
         payload = {
             "message": {

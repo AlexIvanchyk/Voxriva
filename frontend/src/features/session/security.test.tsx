@@ -49,3 +49,29 @@ it("hides self-service disable when the installation requires MFA", async () => 
   await waitFor(() => expect(screen.getByRole("button", { name: "Regenerate recovery codes" })).toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "Disable MFA" })).not.toBeInTheDocument();
 });
+
+it("validates password confirmation and installs the rotated session", async () => {
+  const { SessionUpdate } = await import("./session");
+  const fresh = { ...session, csrf_token: "rotated" };
+  const update = vi.fn();
+  const post = vi.fn<(url: string, request: RequestInit) => Promise<Response>>(async () => Response.json(fresh));
+  vi.stubGlobal("fetch", (url: string, request: RequestInit) => request.method === "POST"
+    ? post(url, request)
+    : Promise.resolve(Response.json({ enabled: true, recovery_codes_remaining: 3, policy: "optional" })));
+  render(<SessionUpdate.Provider value={update}><SecurityPage session={session} /></SessionUpdate.Provider>);
+  fireEvent.click(await screen.findByText("Change password"));
+  const fill = (name: string, value: string) => fireEvent.change(document.getElementById("password_" + name)!, { target: { value } });
+  fill("current_password", "old test password");
+  fill("new_password", "replacement password");
+  fill("confirmation", "different password");
+  fill("code", "123456");
+  fireEvent.click(screen.getByText("Save new password"));
+  expect(await screen.findByText("The new passwords do not match.")).toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+  fill("confirmation", "replacement password");
+  fireEvent.click(screen.getByText("Save new password"));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(fresh));
+  const [url, request] = post.mock.calls[0];
+  expect(url).toBe("/api/v1/auth/change-password");
+  expect(JSON.parse(String(request.body))).toEqual({ current_password: "old test password", new_password: "replacement password", code: "123456" });
+});

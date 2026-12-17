@@ -42,6 +42,10 @@ from backend.app.features.providers.adapters.crypto import (
     encrypt,
     fingerprints,
 )
+from backend.app.features.providers.adapters.mobile_push import (
+    MobileProvider,
+    token_valid,
+)
 from backend.app.features.providers.models import (
     ProviderConfiguration,
     ProviderEvent,
@@ -66,6 +70,7 @@ from backend.app.infrastructure.context import ApplicationContext
 from backend.app.infrastructure.database import utcnow
 from backend.app.infrastructure.errors import ApplicationError
 from backend.app.infrastructure.settings import Settings
+from backend.app.shared.provider_contract import ProviderError, PushMessage
 
 ERRORS = {
     "rate_limited": "The provider rate limit was reached.",
@@ -270,6 +275,10 @@ async def prepare(
             },
         )
     rendered = result.rendered or {}
+    if adapter.key == "brevo" and rendered.get("images"):
+        raise ApplicationError(422, "Brevo does not support inline images")
+    if payload.device_token and not token_valid(adapter.key, payload.device_token):
+        raise ApplicationError(422, "Invalid device token for this provider")
     if template.channel == "email" and (
         not rendered.get("subject")
         or "\r" in str(rendered["subject"])
@@ -279,7 +288,21 @@ async def prepare(
         raise ApplicationError(
             422, "The rendered email requires a valid subject and a non-empty body"
         )
-    if template.channel == "push" and (
+    if issubclass(adapter, MobileProvider) and payload.device_token:
+        try:
+            adapter(config).payload(
+                PushMessage(
+                    token=payload.device_token,
+                    title=rendered.get("title", ""),
+                    body=rendered.get("body", ""),
+                    data=rendered.get("data", {}),
+                )
+            )
+        except ProviderError:
+            raise ApplicationError(
+                422, "Invalid push payload or size for the selected provider"
+            ) from None
+    elif template.channel == "push" and (
         not rendered.get("title")
         or not rendered.get("body")
         or len(

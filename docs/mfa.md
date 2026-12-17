@@ -137,3 +137,7 @@ bundled Chromium is unavailable.
 
 Implementation references: [cryptography TOTP API](https://cryptography.io/en/latest/hazmat/primitives/twofactor/)
 and [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+
+## Change your password
+
+In **Account security → Change password**, enter your current password and confirm a different password of 12–256 characters. If MFA is active, supply a fresh authenticator code or an unused recovery code. A successful change refreshes the current session, signs out other browsers, cancels pending sign-in challenges and preserves your MFA configuration.

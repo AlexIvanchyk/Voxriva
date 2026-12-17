@@ -85,6 +85,7 @@ def store(tmp_path):
             "0012_management_credentials",
             "0013_account_mfa",
             "0014_email_layouts",
+            "0015_dashboard_mail",
         ]:
             import_module(f"migrations.versions.{revision}").upgrade()
 

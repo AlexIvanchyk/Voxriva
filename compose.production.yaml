@@ -30,6 +30,7 @@ services:
     <<: *application
     environment:
       <<: *application-env
+      VOXRIVA_PUBLIC_URL: "https://${VOXRIVA_HOST:?Set VOXRIVA_HOST to the HTTPS hostname}"
       VOXRIVA_MFA_POLICY: "${VOXRIVA_MFA_POLICY:-optional}"
       VOXRIVA_SECURE_SESSION_COOKIE: "true"
       VOXRIVA_REDIS_URL: redis://redis:6379/0

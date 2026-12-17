@@ -128,29 +128,7 @@ class SMTPProvider(BaseProvider):
         if not isinstance(message, EmailMessage):
             raise ProviderError("unsupported_channel")
         config = SMTPConfig.model_validate(self.config)
-        # Content-ID has msg-id syntax. Treating a long CID as unstructured text
-        # lets the email package RFC 2047-encode it, which breaks cid: references
-        # in clients that correctly compare the literal MIME identifier.
-        headers = HeaderRegistry()
-        # HeaderRegistry combines this stdlib mixin with BaseHeader at runtime.
-        headers.map_to_type("content-id", MessageIDHeader)  # type: ignore[arg-type]
-        email = MIMEMessage(policy=policy.SMTP.clone(header_factory=headers))
-        email["From"] = config.sender
-        email["To"] = message.recipient
-        email["Subject"] = message.subject
-        email["Date"] = formatdate(localtime=False)
-        email["Message-ID"] = make_msgid(domain="voxriva.local")
-        email.set_content(message.text)
-        if message.html:
-            email.add_alternative(message.html, subtype="html")
-            for image in message.images:
-                cast(MIMEMessage, email.get_payload(-1)).add_related(
-                    base64.b64decode(image.content_base64, validate=True),
-                    maintype="image",
-                    subtype=image.media_type.split("/")[1],
-                    cid="<" + image.cid + ">",
-                    disposition="inline",
-                )
+        email = build_mime(config.sender, message)
         with self.connection() as client:
             self._message_in_flight = True
             refused = client.send_message(
@@ -163,3 +141,30 @@ class SMTPProvider(BaseProvider):
             message="The SMTP server accepted the test email. This does not confirm inbox delivery.",
             message_id=str(email["Message-ID"]),
         )
+
+
+def build_mime(sender: str, message: EmailMessage) -> MIMEMessage:
+    # Content-ID has msg-id syntax. Treating a long CID as unstructured text
+    # lets the email package RFC 2047-encode it, which breaks cid: references
+    # in clients that correctly compare the literal MIME identifier.
+    headers = HeaderRegistry()
+    # HeaderRegistry combines this stdlib mixin with BaseHeader at runtime.
+    headers.map_to_type("content-id", MessageIDHeader)  # type: ignore[arg-type]
+    email = MIMEMessage(policy=policy.SMTP.clone(header_factory=headers))
+    email["From"] = sender
+    email["To"] = message.recipient
+    email["Subject"] = message.subject
+    email["Date"] = formatdate(localtime=False)
+    email["Message-ID"] = make_msgid(domain="voxriva.local")
+    email.set_content(message.text)
+    if message.html:
+        email.add_alternative(message.html, subtype="html")
+        for image in message.images:
+            cast(MIMEMessage, email.get_payload(-1)).add_related(
+                base64.b64decode(image.content_base64, validate=True),
+                maintype="image",
+                subtype=image.media_type.split("/")[1],
+                cid="<" + image.cid + ">",
+                disposition="inline",
+            )
+    return email

@@ -4,6 +4,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from backend.app.features.projects.invitations_models import Invitation as Invitation
+from backend.app.features.projects.invitations_models import (
+    InvitationGrant as InvitationGrant,
+)
 from backend.app.infrastructure.database import Base, utcnow
 
 

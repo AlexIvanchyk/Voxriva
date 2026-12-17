@@ -72,3 +72,10 @@ class MFACode(BaseModel):
 
 class MFAEnrollment(BaseModel):
     challenge: Annotated[str, StringConstraints(min_length=43, max_length=43)]
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+    new_password: Password
+    code: Annotated[str, StringConstraints(max_length=64)] = ""

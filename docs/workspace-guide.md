@@ -293,3 +293,11 @@ The side-effect-free management resolver is
 `GET /api/v1/projects/{project}/environments/{environment}/templates/{template}/resolve?locale=en`.
 Delivery uses the same resolution helper and pins the returned immutable version.
 
+
+## Invite by email
+
+Use **Members → Invite by email** when the recipient should choose their own password. Select a role per project. For several projects, select the source of the email settings and a provider and template available to every project. Send separate invitations if no configuration is shared. Review the sender, language and template before sending. Overrides apply once.
+
+The invitation remains pending until accepted. The email status tracks the submission separately. Refresh the list to check it. For an unknown result, check the provider activity before resending. **Resend** immediately invalidates the old link and starts another 72-hour period. **Revoke** invalidates a link. To change the address or grants, revoke the invitation and create another.
+
+Open the original email link in a browser. Existing members sign in with the invited address and confirm. New members enter a name and password, accept and sign in under the installation MFA policy. If you refresh the acceptance page, reopen the original email. All grants are applied together after another permissions check.

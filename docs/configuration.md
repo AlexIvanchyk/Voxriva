@@ -153,3 +153,9 @@ Local cloud doubles do not establish those external prerequisites.
 Release policy requires application dependency/security/runtime checks and
 image-bound evidence. OS scanning is optional advisory. See [release status](release-status.md)
 for platform scope, licensing and outstanding publication prerequisites.
+
+## Invitation links
+
+Set `VOXRIVA_PUBLIC_URL` on the API to the trusted dashboard origin, for example `https://notify.example.org`. Use a bare HTTPS origin without a path, credentials, query or fragment. HTTP is allowed for development on localhost or loopback. Compose uses the published host port for local development and the configured HTTPS host for production. Forward `/accept-invitation` and the dashboard API to the same installation. Keep request bodies out of access logs and disable provider click tracking for invitation links.
+
+Run the migrations, relay and email worker with the same database and provider encryption keyring. The broker carries a delivery ID. The database holds an encrypted email until the worker claims or cancels it. Set an invitation provider in **Email settings** or select one when inviting. Test using Mailpit before enabling external delivery.

@@ -534,6 +534,38 @@ def test_limit(runtime: ApplicationContext, principal: Principal) -> None:
     timestamps.append(now)
 
 
+def configured_adapter(
+    saved: ProviderRevision, adapter: type[BaseProvider], settings: Settings
+) -> BaseProvider:
+    stored = {
+        **{
+            key: value
+            for key, value in saved.public_config.items()
+            if key != "_configured_secrets"
+        },
+        **decrypt(settings, saved.encrypted_secrets),
+    }
+    try:
+        config = adapter.config_model.model_validate(stored)
+        instance = adapter(config)
+    except Exception:
+        raise ApplicationError(
+            503, "Saved provider settings are incompatible with the installed plugin"
+        ) from None
+    if (
+        adapter.key == "smtp"
+        and settings.smtp_allowed_hosts
+        and (
+            str(getattr(config, "host")).lower()
+            not in {host.lower() for host in settings.smtp_allowed_hosts}
+        )
+    ):
+        raise ApplicationError(
+            422, "This SMTP host is not in the installation's allowed host list"
+        )
+    return instance
+
+
 async def run_test(
     configuration_id: UUID,
     payload: TestInput,
@@ -558,33 +590,7 @@ async def run_test(
     ):
         raise ApplicationError(422, "This provider does not support the requested test")
     test_limit(runtime, principal)
-    stored = {
-        **{
-            key: value
-            for key, value in saved.public_config.items()
-            if key != "_configured_secrets"
-        },
-        **decrypt(runtime.settings, saved.encrypted_secrets),
-    }
-    try:
-        config = adapter.config_model.model_validate(stored)
-        instance = adapter(config)
-    except Exception:
-        raise ApplicationError(
-            503, "Saved provider settings are incompatible with the installed plugin"
-        ) from None
-    settings: Settings = runtime.settings
-    if (
-        adapter.key == "smtp"
-        and settings.smtp_allowed_hosts
-        and (
-            str(getattr(config, "host")).lower()
-            not in {host.lower() for host in settings.smtp_allowed_hosts}
-        )
-    ):
-        raise ApplicationError(
-            422, "This SMTP host is not in the installation's allowed host list"
-        )
+    instance = configured_adapter(saved, adapter, runtime.settings)
     audit(
         db,
         principal.account.id,
@@ -638,6 +644,8 @@ async def run_test(
                 "invalid_message",
                 "message_rejected",
                 "sending_disabled",
+                "inline_images_unsupported",
+                "send_outcome_unknown",
             }
             code = error.code if error.code in allowed else "provider_failed"
             messages = {

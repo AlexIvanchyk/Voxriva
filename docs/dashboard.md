@@ -57,3 +57,13 @@ and the [complete editor and permission reference](workspace-guide.md).
 For application integration, open **API keys → Delivery → Examples**. For scoped
 AI-assisted authoring, use **API keys → Template / MCP → Connect** and the
 [MCP walkthrough](journeys/mcp.md). Accounts can enroll in [TOTP MFA](mfa.md).
+
+## Dashboard email
+
+Open **Email settings** to select separate test and invitation providers. An installation administrator can set shared defaults. A project administrator can override them for one project. Clear a project selection to inherit the installation value. Choose a specific configuration revision by its sender and revision number. New provider revisions and template publications leave your selection unchanged. If a revision becomes unavailable, select a replacement explicitly. Delivery API channel bindings are independent.
+
+In **Templates**, open an email draft and check the preview. **Send test email** sends the current edits with the displayed branch and language, using the current test data or a saved scenario. Select the connected project for a shared draft. Editors can send to their own address through the configured test provider. Administrators can override the address and provider for that send. Check the recipient mailbox after provider acceptance. The test leaves saved drafts, deployed versions and delivery history unchanged.
+
+**Templates → Voxriva invitation → View original** shows the English-only built-in template and fictional data. Choose **Customize**, select a project or installation, edit the copy and publish a version. Keep the three string variables and the acceptance block. Place `https://example.invalid/accept-invitation` on its own line in plain text and use `<a href="https://example.invalid/accept-invitation">Accept invitation</a>` in HTML. For the built-in button, keep the link and its inline style intact. You can edit the button label and the surrounding table colors. Use a standalone template without an external layout. Only real invitations receive a working link. Select the published language version in **Email settings**.
+
+See [member invitations](workspace-guide.md#invite-by-email), [public URL setup](configuration.md#invitation-links), and [provider credentials](mail-api.md).

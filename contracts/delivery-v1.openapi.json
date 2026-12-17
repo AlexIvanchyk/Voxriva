@@ -426,7 +426,7 @@
               {
                 "maxLength": 4096,
                 "minLength": 16,
-                "pattern": "^[A-Za-z0-9:._%~+=-]+$",
+                "pattern": "^(?:[A-Za-z0-9:._%~+=-]+|Expo(?:nent)?PushToken\\[[A-Za-z0-9_-]+\\])$",
                 "type": "string"
               },
               {

@@ -17,8 +17,10 @@ from backend.app.features.management.authoring_router import (
     router as template_authoring,
 )
 from backend.app.features.management.router import router as management_credentials
+from backend.app.features.notifications.dashboard_mail import router as dashboard_mail
 from backend.app.features.notifications.operations_router import router as operations
 from backend.app.features.notifications.router import router as notifications
+from backend.app.features.projects.invitations_router import router as invitations
 from backend.app.features.projects.members_router import router as members
 from backend.app.features.projects.router import delivery
 from backend.app.features.projects.router import router as catalog
@@ -117,6 +119,8 @@ def create_app(
     app.include_router(providers)
     app.include_router(provider_events)
     app.include_router(members)
+    app.include_router(dashboard_mail)
+    app.include_router(invitations)
     app.include_router(notifications)
     app.include_router(operations)
     downloads = config.static_dir / "downloads"
@@ -128,6 +132,8 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     @app.get("/system/health", include_in_schema=False)
+    @app.get("/accept-invitation", include_in_schema=False)
+    @app.get("/settings/email", include_in_schema=False)
     @app.get("/account/security", include_in_schema=False)
     @app.get("/sign-in", include_in_schema=False)
     @app.get("/api-keys", include_in_schema=False)
