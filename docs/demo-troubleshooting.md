@@ -43,17 +43,16 @@ the default demo, the private login file is `output/example/local/access.txt`.
 Run `docker info` and `docker compose version` to check that Docker is running
 and Compose v2 is available. If Compose reported a failure, open the
 `compose.log` file in the demo's `output/example/local/` directory.
-On an M-series Mac, use the Apple Silicon instructions from the start. The
-AMD64 image can start under emulation and then fail when publishing the
-sample template. [Choose the Docker demo for your platform](quickstart.md#start-locally).
+On an M-series Mac, check that `DOCKER_DEFAULT_PLATFORM` is unset or set
+to `linux/arm64`. The [0.5.0 operator bundle](quickstart.md#start-locally)
+lets Docker select the native image.
 
-If you already tried another download and the launcher reports an existing
-demo, keep its directory and data. For a separate Apple Silicon demo, extract
-the 0.4.0 source archive in a fresh directory, then run this from its `Voxriva-0.4.0`
-folder:
+If you already have a demo, keep its directory and data. For a separate
+Apple Silicon demo, extract the 0.5.0 operator bundle in a fresh directory
+and run this command from the extracted `Voxriva-0.5.0` folder.
 
 ```sh
-python3 scripts/example.py --name northstar-arm --image ghcr.io/alexivanchyk/voxriva:0.4.0
+python3 scripts/example.py --name northstar-arm
 ```
 
 In the lesson, use `output/example/northstar-arm/state.json`. To stop this

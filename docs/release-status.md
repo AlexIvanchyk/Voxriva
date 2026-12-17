@@ -1,24 +1,19 @@
 # Release status and compatibility
 
-The application, frontend and bundled Python SDK in this source tree target **0.5.0**.
-Read the [candidate notes](releases/0.5.0.md) before upgrading. The links and digests
-below describe the published **0.4.0** prerelease. See the
-[0.4.0 prerelease notes](releases/0.4.0.md) for changes and upgrade steps.
-
-Both image packages use the same **0.4.0** tag on Linux AMD64 and ARM64.
-For the [local Docker demo](quickstart.md#start-locally), use the operator
-download on x86-64 and the matching source launcher on ARM64. The original
-operator download still pins its demo Compose files to AMD64.
+**Voxriva 0.5.0** is available as a prerelease. Read the
+[release notes and upgrade steps](releases/0.5.0.md) before applying
+migration `0015_dashboard_mail`. The [Docker demo](quickstart.md#start-locally)
+uses one operator download for both Linux AMD64 and ARM64.
 
 ## Where to get it
 
 | Component | Distribution |
 | --- | --- |
-| Source | [0.4.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.4.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.4.0) |
-| Application | [`ghcr.io/alexivanchyk/voxriva:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64 and ARM64 |
-| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.4.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 and ARM64 |
-| Operator download | [Voxriva-0.4.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/Voxriva-0.4.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0/OPERATOR-SHA256SUMS) |
-| Python delivery SDK | The 0.4.0 application includes the matching 0.4.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
+| Source | [0.5.0 prerelease](https://github.com/AlexIvanchyk/Voxriva/releases/tag/v0.5.0) and [tagged source](https://github.com/AlexIvanchyk/Voxriva/tree/v0.5.0) |
+| Application | [`ghcr.io/alexivanchyk/voxriva:0.5.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva) for Linux AMD64 and ARM64 |
+| MCP | [`ghcr.io/alexivanchyk/voxriva-mcp:0.5.0`](https://github.com/AlexIvanchyk/Voxriva/pkgs/container/voxriva-mcp) for Linux AMD64 and ARM64 |
+| Operator download | [Voxriva-0.5.0-operator.tar.gz](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.5.0/Voxriva-0.5.0-operator.tar.gz) and [checksum](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.5.0/OPERATOR-SHA256SUMS) |
+| Python delivery SDK | The 0.5.0 application includes the matching 0.5.0 wheel. The independently published package on PyPI is [`voxriva-sdk==0.1.1`](https://pypi.org/project/voxriva-sdk/0.1.1/). |
 | Documentation | [Public documentation](https://alexivanchyk.github.io/Voxriva/) |
 
 Runtime installation needs no maintainer-hosted control plane, telemetry account
@@ -75,6 +70,22 @@ must match release metadata. Back up the database and complete keyring before
 upgrading and follow the [upgrade/restore runbook](../PRODUCTION.md).
 
 ## Verification
+
+### 0.5.0
+
+The [candidate checks](https://github.com/AlexIvanchyk/Voxriva/actions/runs/50162433648)
+tested the application and MCP images on native AMD64 and ARM64 runners.
+The [publishing run](https://github.com/AlexIvanchyk/Voxriva/actions/runs/50165438439)
+promoted the tested images. Use the index digest to pin both architectures
+or choose a platform digest from
+[`published-digests.json`](https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.5.0/published-digests.json).
+
+| 0.5.0 package | Index digest |
+| --- | --- |
+| `ghcr.io/alexivanchyk/voxriva` | `sha256:364fb23547e776bde87117c7f66b4447af57365fc5e07082a1fed0b39d35b819` |
+| `ghcr.io/alexivanchyk/voxriva-mcp` | `sha256:ca6fa71e967c219d61a8b7fd0acd056a30f39cdefc2c9e675c42563f5c685b54` |
+
+### Earlier 0.4.0 and 0.3.0 releases
 
 The [0.4.0 ARM64 build](https://github.com/AlexIvanchyk/Voxriva/actions/runs/49865701825)
 used the original release commit. The original AMD64 digests in

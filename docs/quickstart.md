@@ -7,39 +7,27 @@ first email, you can change its subject and send a second one from the new versi
 ## Download and start { #start-locally }
 
 Start Docker with **Compose v2** and have **Python 3.10+** and `curl` available.
-Choose your platform and paste its block into a terminal from a directory where
-you want to keep the demo. Docker downloads the prebuilt images on the first
-run. The launcher creates the workspace, login and local mail provider for you.
+The same 0.5.0 operator bundle works on Linux AMD64, Linux ARM64 and
+Apple Silicon with Docker Desktop. Docker selects the native Linux image.
+The launcher creates a workspace, login and local mail provider.
 
-=== "Linux x86-64 · 0.4.0"
+Run the following commands in a directory where you want to keep the demo.
+The checksum step uses `sha256sum` on Linux or `shasum` on macOS.
 
-    The 0.4.0 release bundle contains the Compose files and launcher for the
-    Linux AMD64 image. The block verifies the downloaded bundle before starting it.
-
-    ```sh
-    mkdir voxriva-demo && cd voxriva-demo &&
-      release=https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.4.0 &&
-      curl -fsSLO "$release/Voxriva-0.4.0-operator.tar.gz" &&
-      curl -fsSLO "$release/OPERATOR-SHA256SUMS" &&
-      sha256sum --check OPERATOR-SHA256SUMS &&
-      tar -xzf Voxriva-0.4.0-operator.tar.gz &&
-      cd Voxriva-0.4.0 &&
-      python3 scripts/example.py
-    ```
-
-=== "Apple Silicon or Linux ARM64 · 0.4.0"
-
-    Use the launcher from the tagged source archive. The original 0.4.0
-    operator download pins its demo to AMD64. The source launcher with
-    `--image` lets Docker select the native ARM64 image without a local build.
-
-    ```sh
-    mkdir voxriva-demo && cd voxriva-demo &&
-      curl -fsSL -o Voxriva-0.4.0.tar.gz https://github.com/AlexIvanchyk/Voxriva/archive/refs/tags/v0.4.0.tar.gz &&
-      tar -xzf Voxriva-0.4.0.tar.gz &&
-      cd Voxriva-0.4.0 &&
-      python3 scripts/example.py --image ghcr.io/alexivanchyk/voxriva:0.4.0
-    ```
+```sh
+mkdir voxriva-demo && cd voxriva-demo &&
+  release=https://github.com/AlexIvanchyk/Voxriva/releases/download/v0.5.0 &&
+  curl -fsSLO "$release/Voxriva-0.5.0-operator.tar.gz" &&
+  curl -fsSLO "$release/OPERATOR-SHA256SUMS" &&
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum --check OPERATOR-SHA256SUMS
+  else
+    shasum -a 256 -c OPERATOR-SHA256SUMS
+  fi &&
+  tar -xzf Voxriva-0.5.0-operator.tar.gz &&
+  cd Voxriva-0.5.0 &&
+  python3 scripts/example.py
+```
 
 Keep this terminal in the extracted directory for the rest of the guide.
 See [release status](release-status.md) for image platforms and the
